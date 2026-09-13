@@ -1,13 +1,13 @@
 # Steam Deck acceptance testing
 
-Status: installed and exercised on a Steam Deck on 2026-09-09. Decky version: 3.2.8. Steam CEF: Chrome 126.0.6478.183; Steam webhelper build: 1788652215. Original TabMaster: 2.15.1. Fork: 0.1.0, based on upstream 2.16.2.
+Status: installed and exercised on a Steam Deck on 2026-09-09, with the tab-navigation fix accepted on 2026-09-13. Decky version: 3.2.8. Steam CEF: Chrome 126.0.6478.183; Steam webhelper build: 1788652215. Original TabMaster: 2.15.1. Fork: 0.1.1, based on upstream 2.16.2.
 
 Verified on the device:
 
 - Original tab settings transferred; the test tab (`Hidden`) retained its filters and matching games.
 - Protecting `Hidden` replaced its game grid and count with a lock screen. Other tab counts remained unchanged.
 - Wrong PIN rejected; correct PIN restored the grid and count. Manual relock hid it again.
-- The tester confirmed that switching away from an unlocked `Hidden` tab and returning requires the PIN again. The tab-content cleanup also relocks when leaving Library.
+- The tester confirmed that opening a game from an unlocked tab and returning preserves the unlock, while switching to a different library tab relocks it.
 - A plugin backend restart retained protection and started locked, checked after leaving and reopening Library.
 - Keypad touch handlers and numeric keyboard/backspace input worked. The focused input container and full keypad fit the Deck's 854×534 CSS viewport (1280×800 physical display).
 - Fixed initial keypad clipping and lack of keyboard focus discovered during this test.
@@ -32,5 +32,6 @@ Record SteamOS version, Steam client channel/build, Decky version, and the ZIP v
 10. Change the PIN. Confirm that all tabs relock, the old PIN fails, the new PIN works, and restarting preserves the new PIN and protected tab list.
 11. Hide/unhide a protected tab, switch tab profiles, and restore a normal tab backup. Protection must remain attached to the same tab ID. A duplicated tab is independent and starts unprotected.
 12. Test a fresh install with no PIN, and restoring upstream settings. Existing unprotected tabs should behave as upstream. Verify that only one TabMaster variant is active.
+13. Unlock a protected tab, open a game's page from it, and return to the tab. Confirm it remains unlocked. Then switch to a different library tab and return; it must require the PIN again.
 
 Do not put actual PINs, lock store contents, account credentials, or unredacted request traces in test reports.

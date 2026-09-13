@@ -2,7 +2,7 @@
 
 PIN-protected library tabs for Steam Deck. A fork of [TabMaster](https://github.com/Tormak9970/TabMaster) that keeps its tab customization and adds a separate six-digit plugin PIN.
 
-[Download v0.1.0](https://github.com/ChronoStriker1/TabMaster-Lock/releases/tag/v0.1.0) · [Report an issue](https://github.com/ChronoStriker1/TabMaster-Lock/issues) · [Testing status](docs/DEVICE-TESTING.md)
+[Download v0.1.1](https://github.com/ChronoStriker1/TabMaster-Lock/releases/tag/v0.1.1) · [Report an issue](https://github.com/ChronoStriker1/TabMaster-Lock/issues) · [Testing status](docs/DEVICE-TESTING.md)
 
 > This protects content **inside selected tabs only**. Games remain visible in other tabs, Home, and search. It is a privacy feature, not a Steam-wide game lock.
 
@@ -31,7 +31,7 @@ You need [Decky Loader installed](https://github.com/SteamDeckHomebrew/decky-loa
 3. Find **Install Plugin from URL** and paste this direct ZIP link:
 
    ```text
-   https://github.com/ChronoStriker1/TabMaster-Lock/releases/download/v0.1.0/TabMaster-Lock_v0.1.0.zip
+   https://github.com/ChronoStriker1/TabMaster-Lock/releases/download/v0.1.1/TabMaster-Lock_v0.1.1.zip
    ```
 
 4. Select **Install** and confirm the installation prompt.
@@ -41,8 +41,8 @@ Use the ZIP asset URL above—not the repository's `.git` URL, its web page, or 
 
 ### Option 2: Download the ZIP first
 
-1. In Desktop Mode, open the [v0.1.0 release](https://github.com/ChronoStriker1/TabMaster-Lock/releases/tag/v0.1.0).
-2. Under **Assets**, download **TabMaster-Lock_v0.1.0.zip**. Do not extract it.
+1. In Desktop Mode, open the [v0.1.1 release](https://github.com/ChronoStriker1/TabMaster-Lock/releases/tag/v0.1.1).
+2. Under **Assets**, download **TabMaster-Lock_v0.1.1.zip**. Do not extract it.
 3. Return to Gaming Mode and enable Decky's Developer mode as above.
 4. Open **Decky Settings → Developer → Install Plugin from ZIP File**, choose the downloaded ZIP, and confirm.
 
@@ -65,7 +65,8 @@ If the menu already shows **Unlock with PIN** or **Lock tab now**, that tab alre
 
 1. Visit the protected tab and select **Unlock tab**.
 2. Enter your plugin PIN to reveal its games.
-3. Switch to another tab or leave Library, then return. The tab should be locked again and ask for the PIN.
+3. Open a game from that tab, then return to its library tab. It should remain unlocked.
+4. Switch to a different library tab, then return. The protected tab should be locked again and ask for the PIN.
 
 One PIN is used per Steam account, but each protected tab unlocks independently. Custom and built-in tabs can be protected. While locked, a tab's game grid, count, and edit/duplicate/snapshot actions are unavailable.
 
@@ -76,12 +77,12 @@ The PIN screen displays each digit's controller mapping. **Menu/Start** erases a
 - **Lock tab now** relocks one tab; **Lock all protected tabs** in Decky relocks them all.
 - **Change PIN** requires the current PIN and relocks every protected tab.
 - Removing protection also requires the current PIN, even if the tab is already unlocked.
-- Tabs also relock on plugin reload, Steam account changes, suspend/resume, and activation of Steam's device lock screen.
+- Tabs also relock on plugin reload, Steam account changes, suspend/resume, and activation of Steam's device lock screen. Merely opening a game page and returning to the same tab does not relock it.
 - A duplicated tab is independent and starts unprotected. Ordinary tab backups do not export PIN protection.
 
 ## Limitations and recovery
 
-**Experimental:** tested with Decky 3.2.8. Tab locking, wrong/correct PIN handling, restart persistence, automatic relocking on tab exit, and menu layout have been exercised on a Steam Deck. Physical controller input and actual suspend/resume still need acceptance testing. See the [device test report](docs/DEVICE-TESTING.md).
+**Experimental:** tested with Decky 3.2.8. Tab locking, wrong/correct PIN handling, restart persistence, automatic relocking on tab changes, and menu layout have been exercised on a Steam Deck. Physical controller input and actual suspend/resume still need acceptance testing. See the [device test report](docs/DEVICE-TESTING.md).
 
 Disabling Decky or this plugin bypasses protection. Games are not encrypted or prevented from launching elsewhere. Steam updates can break the private UI hooks inherited from TabMaster.
 
@@ -104,7 +105,7 @@ pnpm test
 pnpm package
 ```
 
-Copy `artifacts/TabMaster-Lock_v0.1.0.zip` to your Deck and install it through Decky's **Install Plugin from ZIP File** option. A plain Git clone is not an installable plugin because it does not contain the built frontend.
+Copy `artifacts/TabMaster-Lock_v0.1.1.zip` to your Deck and install it through Decky's **Install Plugin from ZIP File** option. A plain Git clone is not an installable plugin because it does not contain the built frontend.
 
 ## Credits and contributing
 

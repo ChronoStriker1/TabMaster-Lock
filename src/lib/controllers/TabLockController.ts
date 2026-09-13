@@ -22,6 +22,7 @@ export class TabLockController {
     revision = 0
     private generation = 0
     private userId = ''
+    private activeTabId = ''
     readonly events = new EventTarget()
 
     constructor(private onChange: () => void) {}
@@ -36,6 +37,7 @@ export class TabLockController {
         this.generation++
         this.ready = false
         this.userId = ''
+        this.activeTabId = ''
         this.status = { configured: false, protected: [], unlocked: [] }
         this.changed()
     }
@@ -64,6 +66,16 @@ export class TabLockController {
 
     isLocked(id: string) {
         return !this.ready || (this.isProtected(id) && !this.status.unlocked.includes(id))
+    }
+
+    /** Relock an unlocked protected tab only after a different library tab becomes active. */
+    activateTab(tabId: string) {
+        const previousTabId = this.activeTabId
+        this.activeTabId = tabId
+        if (previousTabId && previousTabId !== tabId
+            && this.isProtected(previousTabId) && !this.isLocked(previousTabId)) {
+            void this.lock(previousTabId)
+        }
     }
 
     async authenticate(action: LockAction, tabId: string, pin: string, newPin?: string): Promise<string | null> {

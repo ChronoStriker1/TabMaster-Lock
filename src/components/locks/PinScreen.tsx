@@ -168,6 +168,7 @@ export function showTabPin(locks: TabLockController, action: LockAction, tabId: 
 
 export function LockedTab({ locks, id, title }: { locks: TabLockController; id: string; title: string }) {
     useTabLocks(locks)
+    useEffect(() => locks.activateTab(id), [locks, id])
     return (
         <div style={{ display: 'flex', height: '100%', minHeight: '300px', alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}>
             <div style={{ maxWidth: '520px', padding: '24px' }}>
@@ -184,9 +185,8 @@ export function TabGuard({ locks, id, title, renderContent }: {
     locks: TabLockController; id: string; title: string; renderContent: () => ReactElement
 }) {
     useTabLocks(locks)
-    useEffect(() => () => {
-        // Steam unmounts active tab content when switching tabs or leaving Library.
-        if (locks.isProtected(id) && !locks.isLocked(id)) void locks.lock(id)
-    }, [locks, id])
+    // Steam also unmounts tab content while opening a game page. Remember the
+    // active tab across that unmount and relock it only when another tab mounts.
+    useEffect(() => locks.activateTab(id), [locks, id])
     return locks.isLocked(id) ? <LockedTab locks={locks} id={id} title={title} /> : <Fragment>{renderContent()}</Fragment>
 }

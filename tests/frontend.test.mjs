@@ -85,6 +85,28 @@ test('relock hides immediately even while backend request is pending', async () 
     await task
 })
 
+test('opening a game preserves the unlock until a different tab becomes active', async () => {
+    const calls = []
+    const locks = controller(async (route, _user, tabId) => {
+        calls.push([route, tabId])
+        if (route === 'authenticate_tab') return { ok: true, status: unlocked }
+        return locked
+    })
+    await locks.load('account-a')
+    await locks.authenticate('unlock', 'private', '')
+    calls.length = 0
+
+    locks.activateTab('private')
+    // The same tab mounts again after its game page closes.
+    locks.activateTab('private')
+    assert.equal(locks.isLocked('private'), false)
+    assert.equal(calls.length, 0)
+
+    locks.activateTab('AllGames')
+    assert.equal(locks.isLocked('private'), true)
+    assert.deepEqual(calls.at(-1), ['lock_tabs', 'private'])
+})
+
 test('a locked TabGuard does not invoke or mount game content', () => {
     const createElement = (type, props, ...children) => ({ type, props, children })
     const { TabGuard, LockedTab } = loadTs('src/components/locks/PinScreen.tsx', {
@@ -129,26 +151,23 @@ test('sensitive calls share request IDs without logging PIN arguments or mutatin
     assert.equal(logs.length, 1)
 })
 
-for (const protectedTab of [true, false]) {
-    test(`leaving ${protectedTab ? 'a protected' : 'an unprotected'} tab applies the correct relock behavior`, () => {
-        const cleanups = []
-        const lockedIds = []
-        const { TabGuard } = loadTs('src/components/locks/PinScreen.tsx', {
-            '@decky/ui': { GamepadButton: {} },
-            react: {
-                useState: () => [0, () => {}],
-                useEffect: setup => { const cleanup = setup(); if (cleanup) cleanups.push(cleanup) },
-                Fragment: 'fragment',
-            },
-            'react-icons/fa': {},
-        }, { window: { SP_REACT: { createElement: () => null } } })
-        const locks = {
-            revision: 0, events: new EventTarget(), isProtected: () => protectedTab,
-            isLocked: () => false, lock: id => lockedIds.push(id),
-        }
-        TabGuard({ locks, id: 'tab', title: 'Tab', renderContent: () => null })
-        assert.equal(lockedIds.length, 0)
-        cleanups.forEach(cleanup => cleanup())
-        assert.deepEqual(lockedIds, protectedTab ? ['tab'] : [])
-    })
-}
+test('tab screens report the active tab without relocking during unmount', () => {
+    const activeIds = []
+    const { TabGuard, LockedTab } = loadTs('src/components/locks/PinScreen.tsx', {
+        '@decky/ui': { GamepadButton: {} },
+        react: {
+            useState: () => [0, () => {}],
+            useEffect: setup => { setup() },
+            Fragment: 'fragment',
+        },
+        'react-icons/fa': {},
+    }, { window: { SP_REACT: { createElement: () => null } } })
+    const locks = {
+        revision: 0, events: new EventTarget(), activateTab: id => { activeIds.push(id) },
+        ready: true, error: '', isLocked: () => false,
+    }
+
+    TabGuard({ locks, id: 'private', title: 'Private', renderContent: () => null })
+    LockedTab({ locks, id: 'other', title: 'Other' })
+    assert.deepEqual(activeIds, ['private', 'other'])
+})
