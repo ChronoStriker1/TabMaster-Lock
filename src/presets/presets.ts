@@ -52,6 +52,20 @@ const presetDefines = {
         }
     },
 
+    'never played': () => {
+        return {
+            filters: [
+                {
+                    type: 'time played',
+                    inverted: false,
+                    params: { timeThreshold: 0, condition: 'below', units: 'minutes' },
+                },
+            ],
+            filtersMode: 'and',
+            categoriesToInclude: IncludeCategories.games,
+        }
+    },
+
     'deck compatibility': (compat: number) => {
         return {
             filters: [{ type: 'deck compatibility', inverted: false, params: { category: compat } }],

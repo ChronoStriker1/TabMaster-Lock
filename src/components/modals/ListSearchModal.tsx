@@ -11,10 +11,9 @@ import {
     GamepadEvent,
     GamepadButton,
 } from '@decky/ui'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { IconType } from 'react-icons/lib'
 import { FixedSizeList as List } from 'react-window'
-import AutoSizer from 'react-virtualized-auto-sizer'
 import { FaMagnifyingGlass } from 'react-icons/fa6'
 import { BaseModalProps, CustomDropdown } from '../generic/CustomDropdown'
 import { ListSearchModalStyles } from '../styles/ListSearchModalStyles'
@@ -34,6 +33,38 @@ const iconStyles = {
     width: '1em',
 }
 
+function AutoSizedContainer({
+    children,
+}: {
+    children: (size: { width: number; height: number }) => JSX.Element | null
+}) {
+    const containerRef = useRef<HTMLDivElement>(null)
+    const [size, setSize] = useState({ width: 0, height: 0 })
+
+    useLayoutEffect(() => {
+        const node = containerRef.current
+        if (!node) return
+
+        const update = () => {
+            const width = node.clientWidth
+            const height = node.clientHeight
+            setSize(prev => (prev.width === width && prev.height === height ? prev : { width, height }))
+        }
+        update()
+
+        if (typeof ResizeObserver === 'undefined') return
+        const observer = new ResizeObserver(update)
+        observer.observe(node)
+        return () => observer.disconnect()
+    }, [])
+
+    return (
+        <div ref={containerRef} style={{ width: '100%', height: '100%', flex: '1 1 auto' }}>
+            {size.width > 0 && size.height > 0 ? children(size) : null}
+        </div>
+    )
+}
+
 export const ListSearchModal = ({
     rgOptions: list,
     entryLabel,
@@ -42,70 +73,62 @@ export const ListSearchModal = ({
     closeModal,
 }: ListSearchModalProps) => {
     const [query, setQuery] = useState('')
-    const [filteredList, setFilteredList] = useState(list)
     const [renderTopArrow, setRenderTopArrow] = useState(false)
     const [renderBottomArrow, setRenderBottomArrow] = useState(true)
     const searchRef = useRef<any>(null)
     const listRef = useRef<List>(null)
 
-    useEffect(() => {
-        setFilteredList(list.filter(entry => (entry.label as string).toLowerCase().includes(query.toLowerCase())))
-    }, [query])
+    const filteredList = useMemo(() => {
+        const lowerQuery = query.toLowerCase()
+        if (!lowerQuery) return list
+        return list.filter(entry => String(entry.label ?? '').toLowerCase().includes(lowerQuery))
+    }, [list, query])
 
-    function onItemsRendered({
-        visibleStartIndex,
-        visibleStopIndex,
-    }: {
-        visibleStartIndex: number
-        visibleStopIndex: number
-    }) {
-        if (!renderTopArrow && visibleStartIndex !== 0) {
-            setRenderTopArrow(true)
-        } else if (renderTopArrow && visibleStartIndex === 0) {
-            setRenderTopArrow(false)
-        }
-
-        if (!renderBottomArrow && visibleStopIndex !== filteredList.length - 1) {
-            setRenderBottomArrow(true)
-        } else if (renderBottomArrow && visibleStopIndex === filteredList.length - 1) {
-            setRenderBottomArrow(false)
-        }
-    }
+    const onItemsRendered = useCallback(
+        ({ visibleStartIndex, visibleStopIndex }: { visibleStartIndex: number; visibleStopIndex: number }) => {
+            setRenderTopArrow(visibleStartIndex !== 0)
+            setRenderBottomArrow(filteredList.length > 0 && visibleStopIndex !== filteredList.length - 1)
+        },
+        [filteredList.length]
+    )
 
     const ListEntry = useMemo<(props: { index: number; style: any }) => JSX.Element>(
         () =>
             ({ index, style }) => {
-                const EntryIcon = determineEntryIcon(filteredList[index])
+                const item = filteredList[index]
+                const EntryIcon = determineEntryIcon(item)
                 return (
                     <div style={style} className='post'>
                         <DialogButton
-                            key={`${filteredList[index].label}`}
                             style={{ borderRadius: 'unset', margin: '0', padding: '10px', scrollMarginTop: '0' }}
                             onClick={() => {
-                                onSelectOption(filteredList[index])
-                                closeModal!()
+                                onSelectOption(item)
+                                closeModal?.()
                             }}
                         >
                             <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center' }}>
                                 <EntryIcon style={iconStyles} />
-                                <Marquee>{filteredList[index].label}</Marquee>
+                                <Marquee>{item.label}</Marquee>
                             </div>
                         </DialogButton>
                     </div>
                 )
             },
-        [filteredList]
+        [filteredList, determineEntryIcon, onSelectOption, closeModal]
     )
 
-    const actionButtonProps = {
-        onButtonDown: (evt: GamepadEvent) => {
-            if (evt.detail.button === GamepadButton.SELECT) {
-                searchRef?.current?.Focus?.()
-                searchRef?.current?.element?.click?.()
-            }
-        },
-        actionDescriptionMap: { [GamepadButton.SELECT]: t('LABEL_SEARCH', 'Search') },
-    }
+    const actionButtonProps = useMemo(
+        () => ({
+            onButtonDown: (evt: GamepadEvent) => {
+                if (evt.detail.button === GamepadButton.SELECT) {
+                    searchRef?.current?.Focus?.()
+                    searchRef?.current?.element?.click?.()
+                }
+            },
+            actionDescriptionMap: { [GamepadButton.SELECT]: t('LABEL_SEARCH', 'Search') },
+        }),
+        []
+    )
 
     return (
         <div className='tab-master-list-search-modal'>
@@ -161,8 +184,7 @@ export const ListSearchModal = ({
                                     key={filteredList.length}
                                     {...actionButtonProps}
                                 >
-                                    <AutoSizer>
-                                        {/* @ts-ignore */}
+                                    <AutoSizedContainer>
                                         {({ height, width }) => (
                                             <List
                                                 width={width}
@@ -176,7 +198,7 @@ export const ListSearchModal = ({
                                                 {ListEntry}
                                             </List>
                                         )}
-                                    </AutoSizer>
+                                    </AutoSizedContainer>
                                 </Focusable>
                             </PanelSection>
                             <div className='more-below-arrow'>
@@ -211,8 +233,8 @@ export function ListSearchTrigger({
     determineEntryIcon,
     disabled,
 }: ListSearchTriggerProps) {
-    const ModalWrapper = ({ onSelectOption, rgOptions, closeModal }: BaseModalProps) => {
-        return (
+    const ModalWrapper = useCallback(
+        ({ onSelectOption, rgOptions, closeModal }: BaseModalProps) => (
             <ListSearchModal
                 entryLabel={entryLabel}
                 rgOptions={rgOptions!}
@@ -220,8 +242,9 @@ export function ListSearchTrigger({
                 determineEntryIcon={determineEntryIcon}
                 closeModal={closeModal}
             />
-        )
-    }
+        ),
+        [entryLabel, determineEntryIcon]
+    )
 
     return (
         <CustomDropdown
@@ -254,9 +277,13 @@ export function ListSearchDropdown({
     determineEntryIcon,
     disabled,
 }: ListSearchDropdownProps) {
-    const [selected, setSelected] = useState<SingleDropdownOption>(
-        rgOptions.find((option: SingleDropdownOption) => option.data === selectedOption)!
+    const [selected, setSelected] = useState<SingleDropdownOption | undefined>(() =>
+        rgOptions.find((option: SingleDropdownOption) => option.data === selectedOption)
     )
+
+    useEffect(() => {
+        setSelected(rgOptions.find((option: SingleDropdownOption) => option.data === selectedOption))
+    }, [selectedOption, rgOptions])
 
     function onChangeWrapper(data: SingleDropdownOption) {
         setSelected(data)

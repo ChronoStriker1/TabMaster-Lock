@@ -1,7 +1,7 @@
 import { steamStores } from '../../steamStores'
 import { IconType } from 'react-icons/lib'
-import { MicroSDeckInterop, PluginController, LogController } from '@lib'
-import { STEAM_FEATURES_ID_MAP } from './SteamFeatures'
+import { MicroSDeckInterop, PluginController } from '@lib'
+import { getSteamFeatureLabel } from './SteamFeatures'
 import { FaCheckCircle, FaHdd, FaSdCard, FaShoppingCart, FaTrophy, FaUserFriends } from 'react-icons/fa'
 import { IoGrid, IoGridOutline } from 'react-icons/io5'
 import { SiSteam, SiSteamdeck } from 'react-icons/si'
@@ -29,11 +29,11 @@ import {
     SteamAppOverview,
     FilterParams,
     FilterType,
+    LogicalMode,
     SdCardParamType,
     TabFilterSettings,
     ValidationResponse,
     FilterErrorEntry,
-    DateIncludes,
     TagOverrideDict,
 } from '@types'
 
@@ -41,21 +41,20 @@ function getSteamOSCompatCategory(app: SteamAppOverview) {
     return (app.steam_hw_compat_category_packed >> 4) & 3 || 0
 }
 
-type FilterFunction = (params: FilterParams<FilterType>, appOverview: SteamAppOverview) => boolean
-type FilterFunctionWithTags = (
-    params: FilterParams<FilterType>,
-    appOverview: SteamAppOverview,
-    tagOverrides: TagOverrideDict
-) => boolean
+export type CompiledFilterPredicate = (appOverview: SteamAppOverview) => boolean
+
+const BYTES_PER_GB = 1024 ** 3
+const ALWAYS_TRUE: CompiledFilterPredicate = () => true
+const ALWAYS_FALSE: CompiledFilterPredicate = () => false
 
 /**
- * Define the deafult params for a filter type here
+ * Define the default params for a filter type here
  * Checking and settings defaults in component is unnecessary
  */
 export const FilterDefaultParams: () => { [key in FilterType]: FilterParams<key> } = () => ({
     collection: { id: 'favorite', name: 'Favorites' },
     installed: { installed: true },
-    regex: { regex: '' },
+    regex: { regex: '', caseInsensitive: false },
     friends: { friends: [], mode: 'and' },
     tags: { tags: [], mode: 'and' },
     whitelist: { games: [] },
@@ -68,6 +67,7 @@ export const FilterDefaultParams: () => { [key in FilterType]: FilterParams<key>
     'frame compatibility': { category: 3 },
     'review score': { scoreThreshold: 50, condition: 'above', type: 'metacritic' },
     'time played': { timeThreshold: 60, condition: 'above', units: 'minutes' },
+    'recent playtime': { timeThreshold: 60, condition: 'above', units: 'minutes' },
     'size on disk': { gbThreshold: 10, condition: 'above' },
     'release date': { date: undefined, condition: 'above' },
     'purchase date': { date: undefined, condition: 'above' },
@@ -80,7 +80,10 @@ export const FilterDefaultParams: () => { [key in FilterType]: FilterParams<key>
     achievements: { threshold: 10, thresholdType: 'percent', condition: 'above' },
     'sd card': { card: SdCardParamType.INSTALLED },
     'install folder': {
-        driveName: installFolderStore?.AllInstallFolders?.find(folder => folder.bIsDefaultFolder)?.strDriveName ?? '',
+        driveName:
+            (typeof installFolderStore !== 'undefined'
+                ? installFolderStore?.AllInstallFolders?.find(folder => folder.bIsDefaultFolder)?.strDriveName
+                : undefined) ?? '',
     },
     'local collection': getFirstLocalCollectionParams(),
 })
@@ -121,6 +124,10 @@ export const FilterDescriptions: () => { [key in FilterType]: string } = () => (
     ),
     'review score': t('DESCRIPTION_REVIEW_FILTER', 'Selects apps based on their metacritic/steam review score.'),
     'time played': t('DESCRIPTION_TIME_PLAYED_FILTER', 'Selects apps based on your play time.'),
+    'recent playtime': t(
+        'DESCRIPTION_RECENT_PLAYTIME_FILTER',
+        'Selects apps based on your play time in the last two weeks.'
+    ),
     'size on disk': t('DESCRIPTION_SIZE_ON_DISK_FILTER', 'Selects apps based on their install size.'),
     'release date': t('DESCRIPTION_RELEASE_DATE_FILTER', 'Selects apps based on their release date.'),
     'purchase date': t('DESCRIPTION_PURCHASE_DATE_FILTER', 'Selects apps based on when you purchased them.'),
@@ -164,6 +171,7 @@ export const FilterLabels: () => { [key in FilterType]: string } = () => ({
     'frame compatibility': t('LABEL_FRAME_COMPAT_FILTER', 'Steam Frame Compatibility'),
     'review score': t('LABEL_REVIEW_FILTER', 'Review Score'),
     'time played': t('LABEL_TIME_PLAYED_FILTER', 'Time Played'),
+    'recent playtime': t('LABEL_RECENT_PLAYTIME_FILTER', 'Recent Playtime (2 Weeks)'),
     'size on disk': t('LABEL_SIZE_ON_DISK_FILTER', 'Size On Disk'),
     'release date': t('LABEL_RELEASE_DATE_FILTER', 'Release Date'),
     'purchase date': t('LABEL_PURCHASE_DATE_FILTER', 'Purchase Date'),
@@ -198,6 +206,7 @@ export const FilterIcons: { [filterType in FilterType]: IconType } = {
     'frame compatibility': SiSteam,
     'review score': FaAward,
     'time played': FaRegClock,
+    'recent playtime': BsClockHistory,
     'size on disk': FaHdd,
     'release date': FaCalendarDays,
     'purchase date': FaShoppingCart,
@@ -212,6 +221,8 @@ export const FilterIcons: { [filterType in FilterType]: IconType } = {
     'install folder': FaFolder,
     'local collection': IoGridOutline,
 }
+
+const KNOWN_FILTER_TYPES = new Set<string>(Object.keys(FilterIcons))
 
 /**
  * Whether the filter should have an invert option.
@@ -241,6 +252,7 @@ export function canBeInverted(filter: TabFilterSettings<FilterType>): boolean {
         case 'blacklist':
         case 'review score':
         case 'time played':
+        case 'recent playtime':
         case 'size on disk':
         case 'release date':
         case 'purchase date':
@@ -253,7 +265,6 @@ export function canBeInverted(filter: TabFilterSettings<FilterType>): boolean {
     }
 }
 
-// * make sure the check is the inversion from before going forward
 /**
  * Checks if a filter has valid params.
  * @param filter The filter to check.
@@ -261,8 +272,16 @@ export function canBeInverted(filter: TabFilterSettings<FilterType>): boolean {
  */
 export function isValidParams(filter: TabFilterSettings<FilterType>): boolean {
     switch (filter.type) {
-        case 'regex':
-            return (filter as TabFilterSettings<'regex'>).params.regex !== ''
+        case 'regex': {
+            const params = (filter as TabFilterSettings<'regex'>).params
+            if (!params.regex) return false
+            try {
+                new RegExp(params.regex, params.caseInsensitive ? 'i' : '')
+                return true
+            } catch {
+                return false
+            }
+        }
         case 'collection':
             return (
                 (filter as TabFilterSettings<'collection'>).params.id !== '' &&
@@ -302,6 +321,7 @@ export function isValidParams(filter: TabFilterSettings<FilterType>): boolean {
         case 'frame compatibility':
         case 'review score':
         case 'time played':
+        case 'recent playtime':
         case 'demo':
         case 'coming soon':
         case 'family sharing':
@@ -397,10 +417,7 @@ export function steamFrameCompatCategoryToLabel(category: number): string {
  * @returns The label of the provided feature.
  */
 export function steamFeatureToLabel(feature: number): string {
-    return (
-        STEAM_FEATURES_ID_MAP[feature.toString() as keyof typeof STEAM_FEATURES_ID_MAP]?.display_name ??
-        t('LABEL_UNKOWN_STEAM_FEATURE', 'Unkown Steam Feature')
-    )
+    return getSteamFeatureLabel(feature)
 }
 
 /**
@@ -409,7 +426,7 @@ export function steamFeatureToLabel(feature: number): string {
  * @returns Whether or not the filter passed, and if not, any errors it produced.
  */
 export function validateFilter(filter: TabFilterSettings<FilterType>): ValidationResponse {
-    if (!Object.keys(filter).includes('inverted')) filter.inverted = false
+    if (filter.inverted === undefined) filter.inverted = false
 
     switch (filter.type) {
         case 'collection': {
@@ -478,16 +495,16 @@ export function validateFilter(filter: TabFilterSettings<FilterType>): Validatio
             const errors: string[] = []
             const mergeErrorEntries: FilterErrorEntry[] = []
 
-            if (Object.keys(filter.params).includes('includesHidden'))
+            if ('includesHidden' in filter.params)
                 //@ts-ignore delete property from old settings version
                 delete (filter as TabFilterSettings<'merge'>).params.includesHidden
 
             const mergeFilter = filter as TabFilterSettings<'merge'>
 
             for (let i = 0; i < mergeFilter.params.filters.length; i++) {
-                const filter = mergeFilter.params.filters[i]
+                const subFilter = mergeFilter.params.filters[i]
 
-                const validated = validateFilter(filter)
+                const validated = validateFilter(subFilter)
 
                 if (!validated.passed) {
                     passed = false
@@ -497,7 +514,7 @@ export function validateFilter(filter: TabFilterSettings<FilterType>): Validatio
                         }`
                     )
 
-                    let entry: FilterErrorEntry = {
+                    const entry: FilterErrorEntry = {
                         filterIdx: i,
                         errors: validated.errors,
                     }
@@ -549,27 +566,6 @@ export function validateFilter(filter: TabFilterSettings<FilterType>): Validatio
                 errors: [],
             }
         }
-        case 'size on disk':
-        case 'regex':
-        case 'friends':
-        case 'tags':
-        case 'installed':
-        case 'whitelist':
-        case 'blacklist':
-        case 'platform':
-        case 'deck compatibility':
-        case 'steamos compatibility':
-        case 'review score':
-        case 'time played':
-        case 'release date':
-        case 'purchase date':
-        case 'last played':
-        case 'demo':
-        case 'coming soon':
-        case 'family sharing':
-        case 'streamable':
-        case 'steam features':
-        case 'install folder':
         default:
             return {
                 passed: true,
@@ -578,139 +574,187 @@ export function validateFilter(filter: TabFilterSettings<FilterType>): Validatio
     }
 }
 
-function dateFilterLogic(
-    dateInMs: number | null,
+function compileDatePredicate(
     params: FilterParams<'release date' | 'purchase date' | 'last played'>
-) {
-    // Unknown Date case
-    if (!dateInMs) {
-        return !!params.isUnknown
+): (dateInMs: number | null) => boolean {
+    const matchUnknown = !!params.isUnknown
+    if (matchUnknown && !params.date && params.daysAgo === undefined) {
+        return dateInMs => !dateInMs
     }
 
-    //by date case
+    const isAbove = params.condition === 'above'
+    let thresholdMs: number
+
     if (params.date) {
         const { day, month, year } = params.date
-
-        if (params.condition === 'above') {
-            return dateInMs >= new Date(year, (month ?? 1) - 1, day ?? 1).getTime()
+        if (isAbove) {
+            thresholdMs = new Date(year, (month ?? 1) - 1, day ?? 1).getTime()
+        } else if (day !== undefined) {
+            thresholdMs = new Date(year, month! - 1, day + 1).getTime()
+        } else if (month !== undefined) {
+            thresholdMs = new Date(year, month, 1).getTime()
         } else {
-            const dateIncludes =
-                day === undefined
-                    ? month === undefined
-                        ? DateIncludes.yearOnly
-                        : DateIncludes.monthYear
-                    : DateIncludes.dayMonthYear
-            switch (dateIncludes) {
-                case DateIncludes.dayMonthYear:
-                    return dateInMs < new Date(year, month! - 1, day! + 1).getTime()
-                case DateIncludes.monthYear:
-                    return dateInMs < new Date(year, month!, 1).getTime()
-                case DateIncludes.yearOnly:
-                    return dateInMs < new Date(year + 1, 0, 1).getTime()
-            }
+            thresholdMs = new Date(year + 1, 0, 1).getTime()
         }
+    } else {
+        const today = new Date()
+        const daysAgo = params.daysAgo ?? 0
+        thresholdMs = isAbove
+            ? new Date(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - daysAgo).getTime()
+            : new Date(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1 - daysAgo).getTime()
     }
 
-    //by days ago case
-    const today = new Date()
-    return params.condition === 'above'
-        ? dateInMs >=
-              new Date(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - params.daysAgo!).getTime()
-        : dateInMs <
-              new Date(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1 - params.daysAgo!).getTime()
+    return isAbove
+        ? dateInMs => (dateInMs ? dateInMs >= thresholdMs : matchUnknown)
+        : dateInMs => (dateInMs ? dateInMs < thresholdMs : matchUnknown)
 }
 
-/**
- * Utility class for filtering games.
- */
-export class Filter {
-    private static filterFunctions = {
-        collection: (params: FilterParams<'collection'>, appOverview: SteamAppOverview) => {
-            return steamStores.collectionStore.GetCollection(params.id).allApps.includes(appOverview)
-        },
-        installed: (params: FilterParams<'installed'>, appOverview: SteamAppOverview) => {
-            return params.installed ? appOverview.installed : !appOverview.installed
-        },
-        regex: (params: FilterParams<'regex'>, appOverview: SteamAppOverview) => {
-            const regex = new RegExp(params.regex ?? '/^$/')
-            return regex.test(appOverview.display_name)
-        },
-        friends: (params: FilterParams<'friends'>, appOverview: SteamAppOverview) => {
-            const friendsWhoOwn: number[] = PluginController.getFriendsWhoOwn(appOverview.appid)
-
-            if (params.mode === 'and') {
-                return params.friends.every(friend => friendsWhoOwn.includes(friend))
-            } else {
-                return params.friends.some(friend => friendsWhoOwn.includes(friend))
+function compileRawFilter(
+    filterSettings: TabFilterSettings<FilterType>,
+    tagOverrides: TagOverrideDict
+): CompiledFilterPredicate {
+    switch (filterSettings.type) {
+        case 'collection': {
+            const params = filterSettings.params as FilterParams<'collection'>
+            const collection = steamStores.collectionStore.GetCollection(params.id)
+            if (!collection) return ALWAYS_FALSE
+            if (typeof collection.apps?.has === 'function') {
+                const appsMap = collection.apps
+                return app => appsMap.has(app.appid)
             }
-        },
-        tags: (params: FilterParams<'tags'>, appOverview: SteamAppOverview, tagOverrides: TagOverrideDict) => {
-            const override = tagOverrides[appOverview.appid]
-
-            const containsTag = (tag: number) => {
-                const includesTag = appOverview.store_tag.includes(tag)
-                if (override) {
-                    const tagSpecific = override[tag]
-
-                    if (tagSpecific === false && includesTag) {
-                        return false
+            const appSet = new Set(collection.allApps ?? [])
+            return app => appSet.has(app)
+        }
+        case 'installed': {
+            const wantInstalled = !!(filterSettings.params as FilterParams<'installed'>).installed
+            return wantInstalled ? app => !!app.installed : app => !app.installed
+        }
+        case 'regex': {
+            const params = filterSettings.params as FilterParams<'regex'>
+            const pattern = params.regex ?? '/^$/'
+            let regex: RegExp
+            try {
+                regex = new RegExp(pattern, params.caseInsensitive ? 'i' : '')
+            } catch {
+                return ALWAYS_FALSE
+            }
+            return app => regex.test(app.display_name ?? '')
+        }
+        case 'friends': {
+            const params = filterSettings.params as FilterParams<'friends'>
+            const friends = params.friends
+            if (friends.length === 0) return params.mode === 'and' ? ALWAYS_TRUE : ALWAYS_FALSE
+            const sets = friends.map(friendId => PluginController.getFriendOwnedGamesSet(friendId))
+            if (params.mode === 'and') {
+                if (sets.some(set => !set || set.size === 0)) return ALWAYS_FALSE
+                return app => {
+                    for (let i = 0; i < sets.length; i++) {
+                        if (!sets[i]!.has(app.appid)) return false
                     }
-
-                    if (tagSpecific === true && !includesTag) {
+                    return true
+                }
+            } else {
+                const nonEmpty = sets.filter((set): set is ReadonlySet<number> => !!set && set.size > 0)
+                if (nonEmpty.length === 0) return ALWAYS_FALSE
+                return app => {
+                    for (let i = 0; i < nonEmpty.length; i++) {
+                        if (nonEmpty[i].has(app.appid)) return true
+                    }
+                    return false
+                }
+            }
+        }
+        case 'tags': {
+            const params = filterSettings.params as FilterParams<'tags'>
+            const tags = params.tags
+            const isAnd = params.mode === 'and'
+            if (tags.length === 0) return isAnd ? ALWAYS_TRUE : ALWAYS_FALSE
+            return app => {
+                const storeTags = app.store_tag
+                const override = tagOverrides[app.appid]
+                if (!override) {
+                    if (!storeTags?.length) return false
+                    if (isAnd) {
+                        for (let i = 0; i < tags.length; i++) {
+                            if (!storeTags.includes(tags[i])) return false
+                        }
                         return true
                     }
+                    for (let i = 0; i < tags.length; i++) {
+                        if (storeTags.includes(tags[i])) return true
+                    }
+                    return false
                 }
-
-                return includesTag
+                if (isAnd) {
+                    for (let i = 0; i < tags.length; i++) {
+                        const tag = tags[i]
+                        const tagSpecific = override[tag]
+                        if (tagSpecific === false) return false
+                        if (tagSpecific !== true && (!storeTags || !storeTags.includes(tag))) return false
+                    }
+                    return true
+                }
+                for (let i = 0; i < tags.length; i++) {
+                    const tag = tags[i]
+                    const tagSpecific = override[tag]
+                    if (tagSpecific === true) return true
+                    if (tagSpecific !== false && storeTags && storeTags.includes(tag)) return true
+                }
+                return false
             }
-
-            if (params.mode === 'and') {
-                return params.tags.every(containsTag)
-            } else {
-                return params.tags.some(containsTag)
+        }
+        case 'whitelist': {
+            const gameSet = new Set((filterSettings.params as FilterParams<'whitelist'>).games)
+            if (gameSet.size === 0) return ALWAYS_FALSE
+            return app => gameSet.has(app.appid)
+        }
+        case 'blacklist': {
+            const gameSet = new Set((filterSettings.params as FilterParams<'blacklist'>).games)
+            if (gameSet.size === 0) return ALWAYS_TRUE
+            return app => !gameSet.has(app.appid)
+        }
+        case 'merge': {
+            const params = filterSettings.params as FilterParams<'merge'>
+            return Filter.compileGroup(params.filters, params.mode, tagOverrides)
+        }
+        case 'platform': {
+            const platform = (filterSettings.params as FilterParams<'platform'>).platform
+            if (platform === 'steam') {
+                // make sure to exclude tools: 4 and videos: 2048
+                return app => app.app_type !== 1073741824 && app.app_type !== 4 && app.app_type !== 2048
             }
-        },
-        whitelist: (params: FilterParams<'whitelist'>, appOverview: SteamAppOverview) => {
-            return params.games.includes(appOverview.appid)
-        },
-        blacklist: (params: FilterParams<'whitelist'>, appOverview: SteamAppOverview) => {
-            return !params.games.includes(appOverview.appid)
-        },
-        merge: (params: FilterParams<'merge'>, appOverview: SteamAppOverview, tagOverrides: TagOverrideDict) => {
-            if (params.mode === 'and') {
-                return params.filters.every(filterSettings => Filter.run(filterSettings, appOverview, tagOverrides))
-            } else {
-                return params.filters.some(filterSettings => Filter.run(filterSettings, appOverview, tagOverrides))
+            if (platform === 'nonSteam') {
+                return app => app.app_type === 1073741824
             }
-        },
-        platform: (params: FilterParams<'platform'>, appOverview: SteamAppOverview) => {
-            if (params.platform === 'steam') {
-                //make sure to exlcude tools: 4 and videos: 2048
-                return (
-                    appOverview.app_type !== 1073741824 && appOverview.app_type !== 4 && appOverview.app_type !== 2048
-                )
-            } else if (params.platform === 'nonSteam') {
-                return appOverview.app_type === 1073741824
+            return ALWAYS_FALSE
+        }
+        case 'deck compatibility': {
+            const category = (filterSettings.params as FilterParams<'deck compatibility'>).category
+            return app => app.steam_deck_compat_category === category
+        }
+        case 'steamos compatibility': {
+            const category = (filterSettings.params as FilterParams<'steamos compatibility'>).category
+            return app => getSteamOSCompatCategory(app) === category
+        }
+        case 'machine compatibility': {
+            const category = (filterSettings.params as FilterParams<'machine compatibility'>).category
+            return app => app.steam_machine_compat_category === category
+        }
+        case 'frame compatibility': {
+            const category = (filterSettings.params as FilterParams<'frame compatibility'>).category
+            return app => app.steam_frame_compat_category === category
+        }
+        case 'review score': {
+            const params = filterSettings.params as FilterParams<'review score'>
+            const threshold = params.scoreThreshold
+            const isAbove = params.condition === 'above'
+            if (params.type === 'metacritic') {
+                return isAbove ? app => app.metacritic_score >= threshold : app => app.metacritic_score <= threshold
             }
-            return false
-        },
-        'deck compatibility': (params: FilterParams<'deck compatibility'>, appOverview: SteamAppOverview) => {
-            return appOverview.steam_deck_compat_category === params.category
-        },
-        'steamos compatibility': (params: FilterParams<'steamos compatibility'>, appOverview: SteamAppOverview) => {
-            return getSteamOSCompatCategory(appOverview) === params.category
-        },
-        'machine compatibility': (params: FilterParams<'machine compatibility'>, appOverview: SteamAppOverview) => {
-            return appOverview.steam_machine_compat_category === params.category
-        },
-        'frame compatibility': (params: FilterParams<'frame compatibility'>, appOverview: SteamAppOverview) => {
-            return appOverview.steam_frame_compat_category === params.category
-        },
-        'review score': (params: FilterParams<'review score'>, appOverview: SteamAppOverview) => {
-            const score = params.type === 'metacritic' ? appOverview.metacritic_score : appOverview.review_percentage
-            return params.condition === 'above' ? score >= params.scoreThreshold : score <= params.scoreThreshold
-        },
-        'time played': (params: FilterParams<'time played'>, appOverview: SteamAppOverview) => {
+            return isAbove ? app => app.review_percentage >= threshold : app => app.review_percentage <= threshold
+        }
+        case 'time played': {
+            const params = filterSettings.params as FilterParams<'time played'>
             const minutesThreshold =
                 params.units === 'minutes'
                     ? params.timeThreshold
@@ -718,127 +762,239 @@ export class Filter {
                       ? params.timeThreshold * 60
                       : params.timeThreshold * 1440
             return params.condition === 'above'
-                ? appOverview.minutes_playtime_forever >= minutesThreshold
-                : appOverview.minutes_playtime_forever <= minutesThreshold
-        },
-        'size on disk': (params: FilterParams<'size on disk'>, appOverview: SteamAppOverview) => {
+                ? app => app.minutes_playtime_forever >= minutesThreshold
+                : app => app.minutes_playtime_forever <= minutesThreshold
+        }
+        case 'recent playtime': {
+            const params = filterSettings.params as FilterParams<'recent playtime'>
+            const minutesThreshold =
+                params.units === 'minutes'
+                    ? params.timeThreshold
+                    : params.units === 'hours'
+                      ? params.timeThreshold * 60
+                      : params.timeThreshold * 1440
             return params.condition === 'above'
-                ? Number(appOverview.size_on_disk) / 1024 ** 3 >= params.gbThreshold
-                : Number(appOverview.size_on_disk) / 1024 ** 3 <= params.gbThreshold
-        },
-        'release date': (params: FilterParams<'release date'>, appOverview: SteamAppOverview) => {
-            let releaseTimeMs: number | null = null
-            if (appOverview.rt_original_release_date) {
-                releaseTimeMs = appOverview.rt_original_release_date * 1000
-            } else if (appOverview.rt_steam_release_date !== 0) {
-                releaseTimeMs = appOverview.rt_steam_release_date * 1000
+                ? app => (app.minutes_playtime_last_two_weeks ?? 0) >= minutesThreshold
+                : app => (app.minutes_playtime_last_two_weeks ?? 0) <= minutesThreshold
+        }
+        case 'size on disk': {
+            const params = filterSettings.params as FilterParams<'size on disk'>
+            const byteThreshold = params.gbThreshold * BYTES_PER_GB
+            return params.condition === 'above'
+                ? app => Number(app.size_on_disk) >= byteThreshold
+                : app => Number(app.size_on_disk) <= byteThreshold
+        }
+        case 'release date': {
+            const datePred = compileDatePredicate(filterSettings.params as FilterParams<'release date'>)
+            return app => {
+                let releaseTimeMs: number | null = null
+                if (app.rt_original_release_date) {
+                    releaseTimeMs = app.rt_original_release_date * 1000
+                } else if (app.rt_steam_release_date) {
+                    releaseTimeMs = app.rt_steam_release_date * 1000
+                }
+                return datePred(releaseTimeMs)
             }
-
-            return dateFilterLogic(releaseTimeMs, params)
-        },
-        'purchase date': (params: FilterParams<'purchase date'>, appOverview: SteamAppOverview) => {
-            let purchaseTimeMs: number | null = null
-            if (appOverview.rt_purchased_time) {
-                purchaseTimeMs = appOverview.rt_purchased_time * 1000
-            }
-
-            return dateFilterLogic(purchaseTimeMs, params)
-        },
-        'last played': (params: FilterParams<'last played'>, appOverview: SteamAppOverview) => {
-            const lastPlayedTimeMs = appOverview.rt_last_time_played * 1000
-            if (lastPlayedTimeMs === 0) return false
-
-            return dateFilterLogic(lastPlayedTimeMs, params)
-        },
-        'family sharing': (params: FilterParams<'family sharing'>, appOverview: SteamAppOverview) => {
-            const isInSharedCollection = steamStores.collectionStore.sharedLibrariesCollections.some(collection => {
-                return collection.allApps.includes(appOverview)
-            })
-            return params.isFamilyShared ? isInSharedCollection : !isInSharedCollection
-        },
-        demo: (params: FilterParams<'demo'>, appOverview: SteamAppOverview) => {
-            return params.isDemo ? appOverview.app_type === 8 : appOverview.app_type !== 8
-        },
-        'coming soon': (params: FilterParams<'coming soon'>, appOverview: SteamAppOverview) => {
-            return params.isComingSoon ? appOverview.display_status === 13 : appOverview.display_status !== 13
-        },
-        streamable: (params: FilterParams<'streamable'>, appOverview: SteamAppOverview) => {
-            const isStreamable = appOverview.per_client_data.some(
-                clientData =>
-                    clientData.client_name !== 'This machine' && clientData.client_name !== '' && clientData.installed
-            )
-            return params.isStreamable ? isStreamable : !isStreamable
-        },
-        'steam features': (params: FilterParams<'steam features'>, appOverview: SteamAppOverview) => {
-            if (params.mode === 'and') {
-                return params.features.every((feature: number) => appOverview.store_category.includes(feature))
-            } else {
-                return params.features.some((feature: number) => appOverview.store_category.includes(feature))
-            }
-        },
-        achievements: (params: FilterParams<'achievements'>, appOverview: SteamAppOverview) => {
-            const percentage = appAchievementProgressCache.GetAchievementProgress(appOverview.appid)
-
-            if (params.thresholdType === 'percent') {
-                return params.condition === 'above' ? percentage >= params.threshold : percentage <= params.threshold
-            } else {
-                const entry = appAchievementProgressCache.m_achievementProgress.mapCache.get(appOverview.appid)
-
-                if (entry) {
-                    const count = entry.unlocked
-                    return params.condition === 'above' ? count >= params.threshold : count <= params.threshold
-                } else {
-                    LogController.error(`Unable to get achievements cache for ${appOverview.appid}`)
-                    return false
+        }
+        case 'purchase date': {
+            const datePred = compileDatePredicate(filterSettings.params as FilterParams<'purchase date'>)
+            return app => datePred(app.rt_purchased_time ? app.rt_purchased_time * 1000 : null)
+        }
+        case 'last played': {
+            const datePred = compileDatePredicate(filterSettings.params as FilterParams<'last played'>)
+            return app => datePred(app.rt_last_time_played ? app.rt_last_time_played * 1000 : null)
+        }
+        case 'family sharing': {
+            const wantShared = (filterSettings.params as FilterParams<'family sharing'>).isFamilyShared
+            const sharedAppIds = new Set<number>()
+            const sharedCollections = steamStores.collectionStore.sharedLibrariesCollections ?? []
+            for (let i = 0; i < sharedCollections.length; i++) {
+                const col = sharedCollections[i]
+                if (typeof col.apps?.forEach === 'function') {
+                    col.apps.forEach((_val, appid) => sharedAppIds.add(appid))
+                } else if (col.allApps) {
+                    for (let j = 0; j < col.allApps.length; j++) {
+                        sharedAppIds.add(col.allApps[j].appid)
+                    }
                 }
             }
-        },
-        'sd card': (params: FilterParams<'sd card'>, appOverview: SteamAppOverview) => {
-            const isOnCard = (card: CardAndGames) => !!card[1].find(game => +game.uid == appOverview.appid)
-            let card: CardAndGames | undefined
-            switch (params.card) {
-                case SdCardParamType.ANY:
-                    return window.MicroSDeck?.CardsAndGames?.find(isOnCard)
-                case SdCardParamType.INSTALLED:
-                case undefined:
-                    card = window.MicroSDeck?.CurrentCardAndGames
-                    break
-                default:
-                    card = window.MicroSDeck?.CardsAndGames?.find(([card]) => card.uid == params.card)
+            return wantShared ? app => sharedAppIds.has(app.appid) : app => !sharedAppIds.has(app.appid)
+        }
+        case 'demo': {
+            const wantDemo = (filterSettings.params as FilterParams<'demo'>).isDemo
+            return wantDemo ? app => app.app_type === 8 : app => app.app_type !== 8
+        }
+        case 'coming soon': {
+            const wantComingSoon = (filterSettings.params as FilterParams<'coming soon'>).isComingSoon
+            return wantComingSoon ? app => app.display_status === 13 : app => app.display_status !== 13
+        }
+        case 'streamable': {
+            const wantStreamable = (filterSettings.params as FilterParams<'streamable'>).isStreamable
+            return app => {
+                const isStreamable = !!app.per_client_data?.some(
+                    clientData =>
+                        clientData.client_name !== 'This machine' &&
+                        clientData.client_name !== '' &&
+                        clientData.installed
+                )
+                return wantStreamable ? isStreamable : !isStreamable
             }
-            if (!card) return false
-            return isOnCard(card)
-        },
-        'install folder': (params: FilterParams<'install folder'>, appOverview: SteamAppOverview) => {
-            const folder = installFolderStore.AllInstallFolders.find(folder => folder.strDriveName === params.driveName)
-
-            if (!folder || !folder.bIsMounted) {
+        }
+        case 'steam features': {
+            const params = filterSettings.params as FilterParams<'steam features'>
+            const features = params.features
+            const isAnd = params.mode === 'and'
+            if (features.length === 0) return isAnd ? ALWAYS_TRUE : ALWAYS_FALSE
+            return app => {
+                const cats = app.store_category
+                if (!cats?.length) return false
+                if (isAnd) {
+                    for (let i = 0; i < features.length; i++) {
+                        if (!cats.includes(features[i])) return false
+                    }
+                    return true
+                }
+                for (let i = 0; i < features.length; i++) {
+                    if (cats.includes(features[i])) return true
+                }
                 return false
             }
-
-            return folder.vecApps.some(app => app.nAppID === appOverview.appid)
-        },
-        'local collection': (params: FilterParams<'local collection'>, appOverview: SteamAppOverview) => {
-            return SettingsManager.getLocalCollections()[params.id]?.apps.includes(appOverview.appid) ?? false
-        },
+        }
+        case 'achievements': {
+            if (typeof appAchievementProgressCache === 'undefined') return ALWAYS_FALSE
+            const params = filterSettings.params as FilterParams<'achievements'>
+            const threshold = params.threshold
+            const isAbove = params.condition === 'above'
+            if (params.thresholdType === 'percent') {
+                return isAbove
+                    ? app => appAchievementProgressCache.GetAchievementProgress(app.appid) >= threshold
+                    : app => appAchievementProgressCache.GetAchievementProgress(app.appid) <= threshold
+            }
+            const mapCache = appAchievementProgressCache.m_achievementProgress?.mapCache
+            if (!mapCache) return ALWAYS_FALSE
+            return isAbove
+                ? app => {
+                      const entry = mapCache.get(app.appid)
+                      return entry ? entry.unlocked >= threshold : false
+                  }
+                : app => {
+                      const entry = mapCache.get(app.appid)
+                      return entry ? entry.unlocked <= threshold : false
+                  }
+        }
+        case 'sd card': {
+            const params = filterSettings.params as FilterParams<'sd card'>
+            const appIds = new Set<number>()
+            const addCardGames = (card: CardAndGames | undefined) => {
+                if (!card?.[1]) return
+                for (let i = 0; i < card[1].length; i++) {
+                    appIds.add(+card[1][i].uid)
+                }
+            }
+            switch (params.card) {
+                case SdCardParamType.ANY: {
+                    const cards = window.MicroSDeck?.CardsAndGames ?? []
+                    for (let i = 0; i < cards.length; i++) {
+                        addCardGames(cards[i])
+                    }
+                    break
+                }
+                case SdCardParamType.INSTALLED:
+                case undefined:
+                    addCardGames(window.MicroSDeck?.CurrentCardAndGames)
+                    break
+                default:
+                    addCardGames(window.MicroSDeck?.CardsAndGames?.find(([card]) => card.uid == params.card))
+            }
+            if (appIds.size === 0) return ALWAYS_FALSE
+            return app => appIds.has(app.appid)
+        }
+        case 'install folder': {
+            if (typeof installFolderStore === 'undefined') return ALWAYS_FALSE
+            const driveName = (filterSettings.params as FilterParams<'install folder'>).driveName
+            const folder = installFolderStore.AllInstallFolders?.find(f => f.strDriveName === driveName)
+            if (!folder || !folder.bIsMounted || !folder.vecApps?.length) return ALWAYS_FALSE
+            const appIds = new Set<number>()
+            for (let i = 0; i < folder.vecApps.length; i++) {
+                appIds.add(folder.vecApps[i].nAppID)
+            }
+            return app => appIds.has(app.appid)
+        }
+        case 'local collection': {
+            const id = (filterSettings.params as FilterParams<'local collection'>).id
+            const apps = SettingsManager.getLocalCollections()[id]?.apps
+            if (!apps?.length) return ALWAYS_FALSE
+            const appIds = new Set(apps)
+            return app => appIds.has(app.appid)
+        }
+        default:
+            return ALWAYS_FALSE
     }
+}
 
+/**
+ * Utility class for filtering games.
+ */
+export class Filter {
     /**
      * Removes filters that are of unknown types.
      * @param filters Array of tabs filters.
-     * @returns
+     * @returns Filtered array with unknown filter types stripped.
      */
     static removeUnknownTypes(filters?: TabFilterSettings<FilterType>[]) {
         if (!filters) return undefined
-        const knownFilterTypes = Object.keys(Filter.filterFunctions)
         return filters.flatMap(filter => {
             if (filter.type === 'merge') {
-                const mergeFilter = { ...filter } as TabFilterSettings<'merge'>
-                mergeFilter.params.filters = this.removeUnknownTypes(mergeFilter.params.filters)!
+                const mergeFilter = {
+                    ...filter,
+                    params: {
+                        ...(filter as TabFilterSettings<'merge'>).params,
+                        filters: this.removeUnknownTypes((filter as TabFilterSettings<'merge'>).params.filters) ?? [],
+                    },
+                } as TabFilterSettings<'merge'>
                 return mergeFilter
             }
-            return knownFilterTypes.includes(filter.type) ? filter : []
+            return KNOWN_FILTER_TYPES.has(filter.type) ? filter : []
         })
+    }
+
+    /**
+     * Compiles a single filter into a fast O(1)/zero-allocation per-app predicate.
+     */
+    static compile(
+        filterSettings: TabFilterSettings<FilterType>,
+        tagOverrides: TagOverrideDict
+    ): CompiledFilterPredicate {
+        const predicate = compileRawFilter(filterSettings, tagOverrides)
+        return filterSettings.inverted ? app => !predicate(app) : predicate
+    }
+
+    /**
+     * Compiles a group of filters combined with `and` or `or` into a single predicate.
+     */
+    static compileGroup(
+        filters: TabFilterSettings<FilterType>[],
+        mode: LogicalMode,
+        tagOverrides: TagOverrideDict
+    ): CompiledFilterPredicate {
+        if (filters.length === 0) return mode === 'and' ? ALWAYS_TRUE : ALWAYS_FALSE
+        if (filters.length === 1) return this.compile(filters[0], tagOverrides)
+
+        const predicates = filters.map(f => this.compile(f, tagOverrides))
+        if (mode === 'and') {
+            return app => {
+                for (let i = 0; i < predicates.length; i++) {
+                    if (!predicates[i](app)) return false
+                }
+                return true
+            }
+        }
+        return app => {
+            for (let i = 0; i < predicates.length; i++) {
+                if (predicates[i](app)) return true
+            }
+            return false
+        }
     }
 
     /**
@@ -853,20 +1009,6 @@ export class Filter {
         appOverview: SteamAppOverview,
         tagOverrides: TagOverrideDict
     ): boolean {
-        let shouldInclude: boolean
-
-        if (filterSettings.type === 'tags' || filterSettings.type === 'merge') {
-            shouldInclude = (this.filterFunctions[filterSettings.type] as FilterFunctionWithTags)(
-                filterSettings.params,
-                appOverview,
-                tagOverrides
-            )
-        } else {
-            shouldInclude = (this.filterFunctions[filterSettings.type] as FilterFunction)(
-                filterSettings.params,
-                appOverview
-            )
-        }
-        return filterSettings.inverted ? !shouldInclude : shouldInclude
+        return this.compile(filterSettings, tagOverrides)(appOverview)
     }
 }

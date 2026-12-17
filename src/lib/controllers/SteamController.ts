@@ -7,16 +7,13 @@ import { LogController } from './LogController'
  * Wrapper class for the SteamClient interface.
  */
 export class SteamController {
-    private hasLoggedIn = false
-    private hasLoggedOut = false
-
     /**
      * Registers a hook for when the user's login state changes.
      * @param onLogin Function to run on login.
      * @param onLogout Function to run on logout.
-     * @param once Whether the hook should run once.
+     * @param _once Reserved legacy flag (account switches must continue invoking callbacks).
      * @param waitForPasscode Whether the hook should only run once the passcode has been entered.
-     * @returns A function to unregister the hook.
+     * @returns An unregisterer for the login hook.
      */
     registerForAuthStateChange(
         onLogin:
@@ -37,44 +34,65 @@ export class SteamController {
                   loginPercent?: number
               ) => Promise<void>)
             | null,
-        once: boolean,
+        _once: boolean,
         waitForPasscode: boolean
     ): Unregisterer {
         try {
             let isLoggedIn: boolean | null = null
-            const currentUsername = loginStore.m_strAccountName
-            return SteamClient.User.RegisterForLoginStateChange((username: string) => {
+            let lastUsername = typeof loginStore !== 'undefined' ? loginStore.m_strAccountName : ''
+            let authGeneration = 0
+            let unregistered = false
+
+            const sub = SteamClient.User.RegisterForLoginStateChange((username: string) => {
+                if (unregistered) return
+                const generation = ++authGeneration
                 if (username === '') {
-                    if (isLoggedIn !== false && (once ? !this.hasLoggedOut : true)) {
-                        if (onLogout) onLogout(currentUsername)
+                    if (isLoggedIn !== false && onLogout) {
+                        void onLogout(lastUsername)
                     }
                     isLoggedIn = false
                 } else {
-                    if (isLoggedIn !== true && (once ? !this.hasLoggedIn : true)) {
-                        if (onLogin) {
-                            if (waitForPasscode && securitystore.IsLockScreenActive()) {
-                                waitForCondition(100, 250, () => !securitystore.IsLockScreenActive()).then(() => {
-                                    //* basically, wait up to 25 minutes for the user to enter their passcode, and at that point, if they have logged in, initialize regardless.
-                                    onLogin(username)
-                                })
-                            } else {
-                                onLogin(username)
-                            }
+                    lastUsername = username
+                    if (isLoggedIn !== true && onLogin) {
+                        const isLocked = typeof securitystore !== 'undefined' && securitystore.IsLockScreenActive()
+                        if (waitForPasscode && isLocked) {
+                            waitForCondition(
+                                100,
+                                250,
+                                () =>
+                                    unregistered ||
+                                    generation !== authGeneration ||
+                                    typeof securitystore === 'undefined' ||
+                                    !securitystore.IsLockScreenActive()
+                            ).then(() => {
+                                if (!unregistered && generation === authGeneration) {
+                                    void onLogin(username)
+                                }
+                            })
+                        } else {
+                            void onLogin(username)
                         }
                     }
                     isLoggedIn = true
                 }
             })
+
+            return {
+                unregister: () => {
+                    unregistered = true
+                    authGeneration++
+                    sub.unregister()
+                },
+            }
         } catch (error) {
             LogController.log(`error with AuthStateChange hook. [DEBUG INFO] error: ${error};`)
-            // @ts-ignore
-            return () => {}
+            return { unregister: () => {} }
         }
     }
 
     /**
      * Waits until the services are initialized.
-     * @returns A promise resolving to true if services were initialized on any attempt, or false if all attemps failed.
+     * @returns A promise resolving to true if services were initialized on any attempt, or false if all attempts failed.
      */
     async waitForServicesToInitialize(): Promise<boolean> {
         type WindowEx = Window & { App?: { WaitForServicesInitialized?: () => Promise<boolean> } }
@@ -83,6 +101,7 @@ export class SteamController {
             250,
             () =>
                 (window as WindowEx).App?.WaitForServicesInitialized != null &&
+                typeof appAchievementProgressCache !== 'undefined' &&
                 !!appAchievementProgressCache.m_achievementProgress
         )
 

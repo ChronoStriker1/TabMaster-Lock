@@ -1,7 +1,7 @@
 import { DialogButton, Focusable, GamepadButton, GamepadEvent, ModalRoot, showModal } from '@decky/ui'
 import { Fragment, ReactElement, useEffect, useRef, useState } from 'react'
 import { FaLock } from 'react-icons/fa'
-import { LockAction, TabLockController } from '../../lib/controllers/TabLockController'
+import { LockAction, LockSettings, TabLockController } from '../../lib/controllers/TabLockController'
 
 export function useTabLocks(locks: TabLockController) {
     const [, refresh] = useState(locks.revision)
@@ -113,8 +113,35 @@ function PinEntry({ title, description, onSubmit, onCancel }: {
     )
 }
 
-function PinModal({ locks, action, tabId, title, closeModal }: {
-    locks: TabLockController; action: LockAction; tabId: string; title: string; closeModal?: () => void
+export interface TabPinOptions {
+    lockSettings?: LockSettings
+    onSuccess?: () => void
+    description?: string
+}
+
+function getActionDescription(action: LockAction, stage: 'current' | 'new' | 'confirm', override?: string): string {
+    if (stage === 'new') return 'Choose your six-digit TabMaster PIN.'
+    if (stage === 'confirm') return 'Enter your new PIN again to confirm.'
+    if (override) return override
+    switch (action) {
+        case 'clear':
+            return 'Enter your PIN to remove PIN protection and unlock all tabs.'
+        case 'settings':
+            return 'Enter your PIN to save lock settings.'
+        case 'parental':
+            return 'Enter your PIN to unlock tab editing.'
+        default:
+            return 'Enter your TabMaster PIN.'
+    }
+}
+
+function PinModal({ locks, action, tabId, title, options, closeModal }: {
+    locks: TabLockController
+    action: LockAction
+    tabId: string
+    title: string
+    options?: TabPinOptions
+    closeModal?: () => void
 }) {
     useTabLocks(locks)
     const setup = action === 'protect' && !locks.status.configured
@@ -143,10 +170,17 @@ function PinModal({ locks, action, tabId, title, closeModal }: {
             setStage('new')
             return 'PINs did not match. Choose your PIN again.'
         }
-        const error = await locks.authenticate(action, tabId, action === 'change' ? oldPin.current : pin,
-            action === 'change' ? pin : undefined)
-        if (!error) closeModal?.()
-        else if (action === 'change') {
+        const error = await locks.authenticate(
+            action,
+            tabId,
+            action === 'change' ? oldPin.current : pin,
+            action === 'change' ? pin : undefined,
+            options?.lockSettings
+        )
+        if (!error) {
+            options?.onSuccess?.()
+            closeModal?.()
+        } else if (action === 'change') {
             oldPin.current = ''
             newPin.current = ''
             setStage('current')
@@ -155,15 +189,32 @@ function PinModal({ locks, action, tabId, title, closeModal }: {
     }
     return (
         <ModalRoot onCancel={closeModal} bDisableBackgroundDismiss>
-            <PinEntry title={title} onCancel={() => closeModal?.()} onSubmit={submit}
-                description={stage === 'new' ? 'Choose your six-digit TabMaster PIN.' : stage === 'confirm'
-                    ? 'Enter your new PIN again to confirm.' : 'Enter your TabMaster PIN.'} />
+            <PinEntry
+                title={title}
+                onCancel={() => closeModal?.()}
+                onSubmit={submit}
+                description={getActionDescription(action, stage, options?.description)}
+            />
         </ModalRoot>
     )
 }
 
-export function showTabPin(locks: TabLockController, action: LockAction, tabId: string, title: string) {
-    showModal(<PinModal locks={locks} action={action} tabId={tabId} title={title} />)
+export function showTabPin(
+    locks: TabLockController,
+    action: LockAction,
+    tabId: string,
+    title: string,
+    options?: TabPinOptions
+) {
+    showModal(<PinModal locks={locks} action={action} tabId={tabId} title={title} options={options} />)
+}
+
+export function requireParentalUnlock(locks: TabLockController, onAllowed: () => void) {
+    if (!locks.isParentalLocked()) {
+        onAllowed()
+        return
+    }
+    showTabPin(locks, 'parental', '', 'Unlock TabMaster Editing', { onSuccess: onAllowed })
 }
 
 export function LockedTab({ locks, id, title }: { locks: TabLockController; id: string; title: string }) {

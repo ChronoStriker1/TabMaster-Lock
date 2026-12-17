@@ -12,12 +12,11 @@ import {
 import { useEffect, useMemo, useState } from 'react'
 import { PythonInterop } from '@lib'
 import { TabMasterManager, CustomTabContainer } from '@state'
-import { v4 as uuidv4 } from 'uuid'
 import { showModalDuplicateTab } from './EditTabModal'
 import { SharedTabsModalStyles } from '../styles/SharedTabsStyles'
 import { SharedTabAccordion } from '../accordions/SharedTabAccordion'
 import { FaRegWindowMaximize } from 'react-icons/fa6'
-import { trans_string as t } from '@utils'
+import { generateId, trans_string as t } from '@utils'
 import { TabSettings, TabSettingsDictionary } from '@types'
 
 type UserTabProps = {
@@ -79,8 +78,10 @@ export const SharedTabsModal = ({ closeModal, onConfirm, tabMasterManager }: Sha
     }, [sharedTabs, currentUsersFriends])
 
     useEffect(() => {
+        let active = true
         PythonInterop.getSharedTabs().then(res => {
-            if (res?.message || !res) {
+            if (!active) return
+            if (res instanceof Error || !res) {
                 setSharedTabs({})
             } else {
                 setSharedTabs(res as Record<string, TabSettingsDictionary>)
@@ -88,6 +89,9 @@ export const SharedTabsModal = ({ closeModal, onConfirm, tabMasterManager }: Sha
 
             setLoading(false)
         })
+        return () => {
+            active = false
+        }
     }, [])
 
     return (
@@ -114,7 +118,7 @@ export const SharedTabsModal = ({ closeModal, onConfirm, tabMasterManager }: Sha
                                     style={{ display: 'flex', gap: '4px', flexDirection: 'column', padding: '4px 0px' }}
                                 >
                                     {userTabs.tabs.map(tab => (
-                                        <UserTab tab={tab} onConfirm={onConfirm} closeModal={closeModal} />
+                                        <UserTab key={tab.id} tab={tab} onConfirm={onConfirm} closeModal={closeModal} />
                                     ))}
                                 </Focusable>
                             </SharedTabAccordion>
@@ -135,7 +139,7 @@ export function showModalSharedTabs(tabMasterManager: TabMasterManager) {
         <SharedTabsModal
             onConfirm={(tabSettings: TabSettings) => {
                 const container = new CustomTabContainer(
-                    uuidv4(),
+                    generateId(),
                     '',
                     tabSettings.position,
                     tabSettings.filters!,

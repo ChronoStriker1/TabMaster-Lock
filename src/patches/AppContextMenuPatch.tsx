@@ -1,18 +1,8 @@
-import {
-    afterPatch,
-    Export,
-    findInReactTree,
-    findInTree,
-    findModuleByExport,
-    MenuGroup,
-    MenuItem,
-    Patch,
-    findVar,
-} from '@decky/ui'
-import { FC } from 'react'
+import { afterPatch, findInReactTree, findInTree, MenuGroup, MenuItem, Patch } from '@decky/ui'
 import { FaCheck } from 'react-icons/fa6'
 import { SettingsManager } from '@state'
 import { LogController } from '@lib'
+import { findSteamExport } from '../lib/findSteamExport'
 import { trans_string as t } from '@utils'
 import { showCreateLocalCollectionModal } from '../components/modals/LocalCollectionModals'
 
@@ -69,15 +59,16 @@ function spliceLocalCollectionsMenuGroup(children: any[], appid: number) {
 }
 
 function isOpeningAppContextMenu(items: any[]) {
-    if (!items?.length) return false
+    if (!Array.isArray(items) || !items.length) return false
 
     return !!findInReactTree(
         items,
-        x => x?.props?.onSelected && x?.props?.onSelected.toString().includes('launchSource')
+        x => x?.props?.onSelected && x.props.onSelected.toString().includes('launchSource')
     )
 }
 
 function removeExistingMenuGroup(items: any[]) {
+    if (!Array.isArray(items)) return
     const existingIdx = items.findIndex((x: any) => x?.key === MENU_ITEM_KEY)
     if (existingIdx !== -1) {
         items.splice(existingIdx, 1)
@@ -85,36 +76,41 @@ function removeExistingMenuGroup(items: any[]) {
 }
 
 function findAppIdInTree(tree: any): number | undefined {
-    return findInTree(tree, x => x?.app?.appid, { walkable: ['props', 'children'] })?.app.appid
+    return findInTree(tree, x => x?.app?.appid, { walkable: ['props', 'children'] })?.app?.appid
 }
 
 // The appid passed to the outer render can be cached from a previously opened context menu.
-function resolveAppId(menuItems: any[], appid: number) {
+function resolveAppId(menuItems: any[], fallbackAppId: number | undefined): number | undefined {
     const parentOverview = menuItems.find(
-        (x: any) => x?._owner?.pendingProps?.overview?.appid && x._owner.pendingProps.overview.appid !== appid
+        (x: any) => x?._owner?.pendingProps?.overview?.appid && x._owner.pendingProps.overview.appid !== fallbackAppId
     )
     if (parentOverview) {
         return parentOverview._owner.pendingProps.overview.appid as number
     }
 
-    return findAppIdInTree(menuItems) ?? appid
+    return findAppIdInTree(menuItems) ?? fallbackAppId
 }
 
-function patchMenuItems(menuItems: any[], appid: number) {
-    spliceLocalCollectionsMenuGroup(menuItems, resolveAppId(menuItems, appid))
+function patchMenuItems(menuItems: any[], fallbackAppId: number | undefined) {
+    const appid = resolveAppId(menuItems, fallbackAppId)
+    if (appid !== undefined) {
+        spliceLocalCollectionsMenuGroup(menuItems, appid)
+    }
 }
 
-const findLibraryContextMenu = (modExport: Export) => {
-    if (modExport && modExport.toString && modExport?.toString()?.includes('GetCollectionManagementActions'))
-        return modExport
+function findLibraryContextMenu(value: unknown): boolean {
+    return (
+        typeof value === 'function' &&
+        typeof (value as any).prototype?.render === 'function' &&
+        value.toString().includes('GetCollectionManagementActions')
+    )
 }
 
-/**
- * Game context menu component.
- * TODO: Remove the `findModuleByExport` once the Nov 2026 beta hits stable
- */
-export const LibraryContextMenu =
-    typeof findVar === 'function' ? findVar(findLibraryContextMenu) : (findModuleByExport(findLibraryContextMenu) as FC)
+function safeUnpatch(patch: Patch | undefined) {
+    if (patch && !(patch as any).hasUnpatched) {
+        patch.unpatch()
+    }
+}
 
 /**
  * Patches the game context menu to add the local collections submenu.
@@ -127,65 +123,83 @@ export function patchAppContextMenu() {
         unpatch: () => {},
     }
 
-    if (!LibraryContextMenu) {
-        LogController.raiseError(`Failed to find the game context menu to patch`)
+    const LibraryContextMenu = findSteamExport<{ prototype: { render: (...args: any[]) => any } }>(
+        findLibraryContextMenu
+    )
 
+    if (!LibraryContextMenu?.prototype?.render) {
+        LogController.raiseError(`Failed to find the game context menu to patch`)
         return patches
     }
+
+    const patchedPrototypes = new WeakSet<object>()
+    let currentAppId: number | undefined
 
     patches.outer = afterPatch(
         LibraryContextMenu.prototype,
         'render',
         (_: Record<string, unknown>[], component: any) => {
-            const appid: number = component._owner
-                ? component._owner.pendingProps.overview.appid
-                : findAppIdInTree(component.props.children)
+            if (!component) return component
 
-            if (!patches.inner) {
+            const appid: number | undefined =
+                component._owner?.pendingProps?.overview?.appid ?? findAppIdInTree(component.props?.children)
+            if (appid !== undefined) currentAppId = appid
+
+            if (!patches.inner && typeof component.type === 'function') {
                 patches.inner = afterPatch(component, 'type', (_: any, ret: any) => {
-                    const prototypePatch = afterPatch(ret.type.prototype, 'render', (_: any, ret2: any) => {
-                        const menuItems = ret2.props.children[0]
-                        if (!isOpeningAppContextMenu(menuItems)) {
+                    const proto = ret?.type?.prototype
+                    if (!proto || patchedPrototypes.has(proto)) {
+                        return ret
+                    }
+                    patchedPrototypes.add(proto)
+
+                    if (typeof proto.render === 'function') {
+                        const prototypePatch = afterPatch(proto, 'render', (_: any, ret2: any) => {
+                            const menuItems = ret2?.props?.children?.[0]
+                            if (!isOpeningAppContextMenu(menuItems)) {
+                                return ret2
+                            }
+
+                            try {
+                                removeExistingMenuGroup(menuItems)
+                            } catch {
+                                return ret2
+                            }
+
+                            patchMenuItems(menuItems, currentAppId)
                             return ret2
-                        }
-
-                        try {
-                            removeExistingMenuGroup(menuItems)
-                        } catch (e) {
-                            return ret2
-                        }
-
-                        patchMenuItems(menuItems, appid)
-
-                        return ret2
-                    })
-
-                    patches.extras.push(prototypePatch)
+                        })
+                        patches.extras.push(prototypePatch)
+                    }
 
                     // Steam re-renders the menu when it refreshes the app overview.
-                    const refreshPatch = afterPatch(
-                        ret.type.prototype,
-                        'shouldComponentUpdate',
-                        ([nextProps]: any, shouldUpdate: any) => {
-                            try {
-                                removeExistingMenuGroup(nextProps.children)
-                            } catch (e) {
+                    if (typeof proto.shouldComponentUpdate === 'function') {
+                        const refreshPatch = afterPatch(
+                            proto,
+                            'shouldComponentUpdate',
+                            ([nextProps]: any, shouldUpdate: any) => {
+                                const children = nextProps?.children
+                                if (!Array.isArray(children)) return shouldUpdate
+
+                                try {
+                                    removeExistingMenuGroup(children)
+                                } catch {
+                                    return shouldUpdate
+                                }
+
+                                if (shouldUpdate === true) {
+                                    patchMenuItems(children, currentAppId)
+                                }
+
                                 return shouldUpdate
                             }
-
-                            if (shouldUpdate === true) {
-                                patchMenuItems(nextProps.children, appid)
-                            }
-
-                            return shouldUpdate
-                        }
-                    )
-
-                    patches.extras.push(refreshPatch)
+                        )
+                        patches.extras.push(refreshPatch)
+                    }
 
                     return ret
                 })
-            } else if (Array.isArray(component.props.children)) {
+            } else if (Array.isArray(component.props?.children) && appid !== undefined) {
                 removeExistingMenuGroup(component.props.children)
                 spliceLocalCollectionsMenuGroup(component.props.children, appid)
             }
@@ -195,9 +209,9 @@ export function patchAppContextMenu() {
     )
 
     patches.unpatch = () => {
-        patches.outer?.unpatch()
-        patches.inner?.unpatch()
-        patches.extras.forEach(patch => patch?.unpatch())
+        safeUnpatch(patches.outer)
+        safeUnpatch(patches.inner)
+        patches.extras.forEach(safeUnpatch)
         patches.extras = []
     }
 

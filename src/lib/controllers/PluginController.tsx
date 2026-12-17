@@ -2,6 +2,8 @@ import { ConfirmModal, showModal } from '@decky/ui'
 import { PythonInterop } from './PythonInterop'
 import { SteamController } from './SteamController'
 import { LogController } from './LogController'
+import { MicroSDeckInterop } from './MicroSDeckInterop'
+import { TabErrorController } from './TabErrorController'
 import { TabMasterManager } from '@state'
 import { getCurrentUserId } from '@utils'
 import { DestructiveModal } from '../../components/generic/DestructiveModal'
@@ -47,7 +49,7 @@ export class PluginController {
 
     private static steamController: SteamController
 
-    private static onWakeSub: Unregisterer
+    private static onWakeSub: Unregisterer | undefined
     private static onSuspendSub: Unregisterer | undefined
     private static onDeviceLock: (() => void) | undefined
     static isDismounted: boolean
@@ -102,26 +104,30 @@ export class PluginController {
         this.onSuspendSub = SteamClient.System.RegisterForOnSuspendRequest?.(() => {
             void this.tabMasterManager.locks.lock()
         })
-        this.onDeviceLock = reaction(() => securitystore.IsLockScreenActive(), active => {
-            if (active) void this.tabMasterManager.locks.lock()
-        })
-
-        // @ts-ignore
-        return new Promise(async (resolve, reject) => {
-            const hadLegacySettings = await PythonInterop.setActiveSteamId(getCurrentUserId())
-            await this.tabMasterManager.locks.load(getCurrentUserId())
-
-            if (hadLegacySettings instanceof Error) {
-                LogController.raiseError(
-                    'TabMaster encountered a problem during initialization process.',
-                    `PythonInterop.setActiveSteamId returned error: "${hadLegacySettings.message}"`
-                )
-                resolve()
-                return
+        this.onDeviceLock = reaction(
+            () => typeof securitystore !== 'undefined' && securitystore.IsLockScreenActive(),
+            active => {
+                if (active) void this.tabMasterManager.locks.lock()
             }
-            LogController.log(hadLegacySettings ? 'Detected Legacy Settings.' : 'No Legacy Settings found.')
+        )
 
-            if (hadLegacySettings) {
+        const userId = getCurrentUserId()
+        const hadLegacySettings = await PythonInterop.setActiveSteamId(userId)
+        if (this.isDismounted) return
+        await this.tabMasterManager.locks.load(userId)
+        if (this.isDismounted) return
+
+        if (hadLegacySettings instanceof Error) {
+            LogController.raiseError(
+                'TabMaster encountered a problem during initialization process.',
+                `PythonInterop.setActiveSteamId returned error: "${hadLegacySettings.message}"`
+            )
+            return
+        }
+        LogController.log(hadLegacySettings ? 'Detected Legacy Settings.' : 'No Legacy Settings found.')
+
+        if (hadLegacySettings) {
+            await new Promise<void>(resolve => {
                 showMigrationModal(
                     async () => {
                         LogController.log('Transfering Legacy Settings...')
@@ -134,10 +140,8 @@ export class PluginController {
                         resolve()
                     }
                 )
-            } else {
-                resolve()
-            }
-        })
+            })
+        }
     }
 
     /**
@@ -147,6 +151,13 @@ export class PluginController {
      */
     static getFriendsWhoOwn(appid: number): number[] {
         return this.tabMasterManager.getFriendsWhoOwn(appid)
+    }
+
+    /**
+     * Gets the set of app IDs owned by a given friend for O(1) filter lookups.
+     */
+    static getFriendOwnedGamesSet(friendId: number): ReadonlySet<number> | undefined {
+        return this.tabMasterManager.getFriendOwnedGamesSet(friendId)
     }
 
     /**
@@ -164,11 +175,17 @@ export class PluginController {
         this.isDismounted = true
         void this.tabMasterManager.locks.lock()
         this.tabMasterManager.locks.reset()
+        this.tabMasterManager.registerRerenderLibraryHandler(() => {})
         PythonInterop.dismount()
-        if (this.onWakeSub) this.onWakeSub.unregister()
+        this.onWakeSub?.unregister()
+        this.onWakeSub = undefined
         this.onSuspendSub?.unregister()
+        this.onSuspendSub = undefined
         this.onDeviceLock?.()
+        this.onDeviceLock = undefined
 
+        MicroSDeckInterop.unsubscribeFromEvents()
+        TabErrorController.reset()
         this.tabMasterManager.disposeReactions()
 
         LogController.log('PluginController dismounted.')

@@ -1,4 +1,4 @@
-import { Fragment, createElement, useEffect, useState } from 'react'
+import { Fragment, createElement, useEffect, useMemo, useState } from 'react'
 import { achievementClasses, Focusable, mainMenuAppRunningClasses, ModalRoot, SingleDropdownOption } from '@decky/ui'
 import { FilterDefaultParams, FilterIcons, FilterDescriptions, FilterLabels } from './Filters'
 import { FilterSelectStyles } from '../styles/FilterSelectionStyles'
@@ -12,8 +12,13 @@ const FilterSelectModal = ({ rgOptions, selectedOption, onSelectOption, closeMod
     const [focusable, setFocusable] = useState(false) //this is to briefly (on modal mount) disable focus on all selections except last selected so it is remebered
 
     useEffect(() => {
-        setTimeout(() => setFocusable(true), 10)
+        const timer = setTimeout(() => setFocusable(true), 10)
+        return () => clearTimeout(timer)
     }, [])
+
+    const labels = useMemo(() => FilterLabels(), [])
+    const descriptions = useMemo(() => FilterDescriptions(), [])
+    const isMicroSDeckInstalled = useMemo(() => MicroSDeckInterop.isInstallOk(), [])
 
     function handleSelect(option: SingleDropdownOption) {
         onSelectOption(option)
@@ -39,7 +44,11 @@ const FilterSelectModal = ({ rgOptions, selectedOption, onSelectOption, closeMod
                     <div className={mainMenuAppRunningClasses.OverlayAchievements}>
                         {rgOptions?.map(option => (
                             <FilterSelectElement
+                                key={option.data}
                                 filterType={option.data}
+                                label={labels[option.data as FilterType]}
+                                description={descriptions[option.data as FilterType]}
+                                isMicroSDeckInstalled={isMicroSDeckInstalled}
                                 onClick={() => handleSelect(option)}
                                 focusable={focusable || selectedOption === option.data}
                             />
@@ -53,6 +62,9 @@ const FilterSelectModal = ({ rgOptions, selectedOption, onSelectOption, closeMod
 
 interface FilterSelectElement {
     filterType: FilterType
+    label: string
+    description: string
+    isMicroSDeckInstalled: boolean
     focusable: boolean
     onClick: (() => void) | undefined
 }
@@ -60,12 +72,19 @@ interface FilterSelectElement {
 /**
  * Individual Filter in the filter selection Modal
  */
-const FilterSelectElement = ({ filterType, focusable, onClick }: FilterSelectElement) => {
+const FilterSelectElement = ({
+    filterType,
+    label,
+    description,
+    isMicroSDeckInstalled,
+    focusable,
+    onClick,
+}: FilterSelectElement) => {
     let disabled = false
     let requiredMicroSDeckVer = ''
 
     if (filterType === 'sd card') {
-        disabled = !MicroSDeckInterop.isInstallOk()
+        disabled = !isMicroSDeckInstalled
         const [major, minor, patch] = microSDeckLibVersion.split(/[.+-]/, 3)
 
         if (+major > 0) requiredMicroSDeckVer = major + '.x.x'
@@ -87,14 +106,14 @@ const FilterSelectElement = ({ filterType, focusable, onClick }: FilterSelectEle
             >
                 <div className='entry-label' style={{ display: 'flex', alignItems: 'baseline' }}>
                     <div style={{ marginRight: '7px' }}>{createElement(FilterIcons[filterType], { size: '.8em' })}</div>
-                    <div>{FilterLabels()[filterType]}</div>
+                    <div>{label}</div>
                     {filterType === 'sd card' && (
                         <small
                             style={{ fontSize: '0.5em' }}
                         >{`${t('MESSAGE_REQUIRES_MICROSDECK', 'requires MicroSDeck')} ${requiredMicroSDeckVer}`}</small>
                     )}
                 </div>
-                <div className='entry-desc'>{FilterDescriptions()[filterType]}</div>
+                <div className='entry-desc'>{description}</div>
             </div>
         </Focusable>
     )
@@ -109,10 +128,13 @@ type FilterSelectProps = {
  * Component for handling filter selection.
  */
 export const FilterSelect = ({ selectedOption, onChange }: FilterSelectProps) => {
-    const filterTypeOptions = Object.keys(FilterDefaultParams()).map(filterType => ({
-        label: FilterLabels()[filterType as FilterType],
-        data: filterType,
-    }))
+    const filterTypeOptions = useMemo(() => {
+        const labels = FilterLabels()
+        return Object.keys(FilterDefaultParams()).map(filterType => ({
+            label: labels[filterType as FilterType],
+            data: filterType,
+        }))
+    }, [])
 
     return (
         <CustomDropdown

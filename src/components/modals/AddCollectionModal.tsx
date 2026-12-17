@@ -1,8 +1,16 @@
 import { findSteamExport } from '../../lib/findSteamExport'
 import type { SteamAppOverview } from '@types'
 
-const AddCollectionModal = findSteamExport<(window: Window, apps: SteamAppOverview[], tag: string) => void>(
-    value => typeof value === 'function' && value.toString().includes('#GameAction_NewCollectionDialogTitle')
-)
+type AddCollectionModalFn = (window: Window, apps: SteamAppOverview[], tag: string) => void
 
-export const showAddCollectionModal = (apps: SteamAppOverview[]) => AddCollectionModal?.(window, apps, 'context-menu')
+let resolvedModal: AddCollectionModalFn | null | undefined
+
+export const showAddCollectionModal = (apps: SteamAppOverview[]) => {
+    if (resolvedModal === undefined) {
+        resolvedModal =
+            findSteamExport<AddCollectionModalFn>(
+                value => typeof value === 'function' && value.toString().includes('#GameAction_NewCollectionDialogTitle')
+            ) ?? null
+    }
+    return resolvedModal?.(window, apps, 'context-menu')
+}

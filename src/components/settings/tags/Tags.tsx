@@ -25,16 +25,20 @@ const GamesModalWrapper = ({ onSelect, dropdownOptions, closeModal }: GamesModal
 
 export const Tags = () => {
     const { tagOverrides, setTagOverrides } = useSettingsContext()
-    const selectedAppIds = useMemo(() => Object.keys(tagOverrides), [tagOverrides])
+    const selectedAppIds = useMemo(() => new Set(Object.keys(tagOverrides)), [tagOverrides])
 
-    const appsList = getAllOverviewsFromTypes(['games', 'music', 'software'])
-    const appsMap = Object.fromEntries(appsList.map(entry => [entry.appid, entry]))
+    const { appsList, appsMap } = useMemo(() => {
+        const list = getAllOverviewsFromTypes(['games', 'music', 'software'])
+        return { appsList: list, appsMap: Object.fromEntries(list.map(entry => [entry.appid, entry])) }
+    }, [])
 
-    const dropdownOptions: SingleDropdownOption[] = appsList
-        .filter(game => !selectedAppIds?.includes(game.appid.toString()))
-        .map(game => {
-            return { label: game.display_name, data: { appid: game.appid, appType: game.app_type } }
-        })
+    const dropdownOptions: SingleDropdownOption[] = useMemo(
+        () =>
+            appsList
+                .filter(game => !selectedAppIds.has(game.appid.toString()))
+                .map(game => ({ label: game.display_name, data: { appid: game.appid, appType: game.app_type } })),
+        [appsList, selectedAppIds]
+    )
 
     const onSelect = (option: SingleDropdownOption) => {
         setTagOverrides({

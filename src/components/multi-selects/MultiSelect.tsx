@@ -1,5 +1,5 @@
 import { DropdownOption, Field, FieldProps, Focusable, SingleDropdownOption } from '@decky/ui'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { MultiSelectStyles } from '../styles/MultiSelectStyles'
 import { MultiSelectedOption } from './MultiSelectOption'
 import { ListSearchTrigger } from '../modals/ListSearchModal'
@@ -19,6 +19,10 @@ export type MultiSelectProps = {
     fieldProps?: FieldProps
 }
 
+function getOptionKey(data: unknown): string {
+    return typeof data === 'object' && data !== null ? JSON.stringify(data) : String(data)
+}
+
 /**
  * A component for multi select dropdown menus.
  */
@@ -35,37 +39,34 @@ export const MultiSelect = ({
     TriggerIcon,
 }: MultiSelectProps) => {
     const [sel, setSel] = useState(selected)
-    const [available, setAvailable] = useState(options.filter(opt => !selected.includes(opt)))
+    const isInitialMount = useRef(true)
 
-    const [dropdownSelected, setDropdownSelected] = useState({ label: dropdownLabel, data: '' })
+    const available = useMemo(() => {
+        const selectedKeys = new Set(sel.map(selOpt => getOptionKey(selOpt.data)))
+        return options.filter(opt => !selectedKeys.has(getOptionKey(opt.data)))
+    }, [options, sel])
+
+    const dropdownLabelText =
+        available.length === 0
+            ? t('LABEL_ALL_MODES_SELECTED', 'All selected')
+            : !!maxOptions && sel.length === maxOptions
+              ? t('LABEL_MAX_MODES_SELECTED', 'Max selected')
+              : (dropdownLabel ?? '')
 
     useEffect(() => {
-        const avail = options.filter(
-            opt => !sel.some(selOpt => JSON.stringify(selOpt.data) === JSON.stringify(opt.data))
-        )
-        setAvailable(avail)
-        setDropdownSelected({
-            label:
-                avail.length == 0
-                    ? t('LABEL_ALL_MODES_SELECTED', 'All selected')
-                    : ((!!maxOptions && sel.length == maxOptions
-                          ? t('LABEL_MAX_MODES_SELECTED', 'Max selected')
-                          : dropdownLabel) as string),
-            data: '',
-        })
+        if (isInitialMount.current) {
+            isInitialMount.current = false
+            return
+        }
         onChange(sel)
     }, [sel])
 
     const onRemove = (option: DropdownOption) => {
-        const ref = [...sel]
-        ref.splice(sel.indexOf(option), 1)
-        selected = ref
-        setSel(selected)
+        setSel(prev => prev.filter(item => item !== option))
     }
 
     const onSelectedChange = (option: DropdownOption) => {
-        selected = [...sel, option]
-        setSel(selected)
+        setSel(prev => [...prev, option])
     }
 
     return (
@@ -85,8 +86,8 @@ export const MultiSelect = ({
                                 entryLabel={entryLabel}
                                 options={available as SingleDropdownOption[]}
                                 onChange={onSelectedChange}
-                                labelOverride={dropdownSelected.label!}
-                                disabled={available.length == 0 || (!!maxOptions && selected.length == maxOptions)}
+                                labelOverride={dropdownLabelText}
+                                disabled={available.length === 0 || (!!maxOptions && sel.length === maxOptions)}
                                 TriggerIcon={TriggerIcon}
                                 determineEntryIcon={determineEntryIcon}
                             />
@@ -96,7 +97,12 @@ export const MultiSelect = ({
             />
             <div style={{ width: '100%', marginBottom: '14px' }}>
                 {sel.map(option => (
-                    <MultiSelectedOption option={option} onRemove={onRemove} fieldProps={fieldProps} />
+                    <MultiSelectedOption
+                        key={getOptionKey(option.data)}
+                        option={option}
+                        onRemove={onRemove}
+                        fieldProps={fieldProps}
+                    />
                 ))}
             </div>
         </Focusable>

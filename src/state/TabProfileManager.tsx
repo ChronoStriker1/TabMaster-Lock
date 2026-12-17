@@ -40,6 +40,8 @@ export class TabProfileManager {
      * @param tabMasterManager The plugin manager.
      */
     apply(tabProfileName: string, tabMasterManager: TabMasterManager) {
+        const profileTabs = this.tabProfiles[tabProfileName]
+        if (!profileTabs) return
         const { visibleTabsList, hiddenTabsList } = tabMasterManager.getTabs()
         hiddenTabsList.forEach(tabContainer => {
             if (tabContainer.filters && (tabContainer as CustomTabContainer).collection.allApps === undefined) {
@@ -47,7 +49,7 @@ export class TabProfileManager {
             }
         })
         visibleTabsList.forEach(tabContainer => (tabContainer.position = -1))
-        tabMasterManager.reorderTabs(this.tabProfiles[tabProfileName])
+        tabMasterManager.reorderTabs(profileTabs)
     }
 
     delete(tabProfileName: string) {

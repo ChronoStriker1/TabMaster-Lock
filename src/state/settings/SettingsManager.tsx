@@ -1,5 +1,5 @@
 import { LocalCollectionDict, TagOverrideDict } from '@types'
-import { v4 as uuidv4 } from 'uuid'
+import { generateId } from '@utils'
 import { PythonInterop } from '../../lib/controllers/PythonInterop'
 import { LogController } from '../../lib/controllers/LogController'
 
@@ -21,21 +21,28 @@ export class SettingsManager {
     public static eventBus = new EventTarget()
 
     static async loadSettings() {
-        const tagOverrideRes = await PythonInterop.getTagOverrides()
+        const [tagOverrideRes, localCollectionsRes] = await Promise.all([
+            PythonInterop.getTagOverrides(),
+            PythonInterop.getLocalCollections(),
+        ])
+
+        let updated = false
 
         if (tagOverrideRes instanceof Error) {
             LogController.raiseError(`Error loading tag overrides \n ${tagOverrideRes.message}`)
         } else {
             SettingsManager.userTagOverrides = tagOverrideRes ?? {}
-            SettingsManager.eventBus.dispatchEvent(new Event('stateUpdate'))
+            updated = true
         }
-
-        const localCollectionsRes = await PythonInterop.getLocalCollections()
 
         if (localCollectionsRes instanceof Error) {
             LogController.raiseError(`Error loading local collections \n ${localCollectionsRes.message}`)
         } else {
             SettingsManager.userLocalCollections = localCollectionsRes ?? {}
+            updated = true
+        }
+
+        if (updated) {
             SettingsManager.eventBus.dispatchEvent(new Event('stateUpdate'))
         }
     }
@@ -104,7 +111,7 @@ export class SettingsManager {
     static async createLocalCollection(name: string, appid?: number) {
         await SettingsManager.setLocalCollections({
             ...SettingsManager.userLocalCollections,
-            [uuidv4()]: { name, apps: appid === undefined ? [] : [appid] },
+            [generateId()]: { name, apps: appid === undefined ? [] : [appid] },
         })
     }
 

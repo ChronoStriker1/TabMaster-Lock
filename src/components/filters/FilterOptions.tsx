@@ -10,7 +10,7 @@ import {
     ToggleField,
     showModal,
 } from '@decky/ui'
-import React, { Fragment, useState, useMemo } from 'react'
+import React, { Fragment, useState, useMemo, ComponentType } from 'react'
 import { FaTag, FaTags, FaUser, FaListCheck, FaSteam, FaStar, FaFolder } from 'react-icons/fa6'
 import { FaUserFriends } from 'react-icons/fa'
 import { MdApps } from 'react-icons/md'
@@ -29,7 +29,7 @@ import { EditMergeFilterModal } from '../modals/EditMergeFilterModal'
 import { MultiSelect } from '../multi-selects/MultiSelect'
 import { FilterPreview } from './FilterPreview'
 import { Slider } from '../generic/Slider'
-import { STEAM_FEATURES_ID_MAP, STEAM_FEATURES_TO_RENDER } from './SteamFeatures'
+import { getSteamFeatureLabel, STEAM_FEATURES_TO_RENDER } from './SteamFeatures'
 import { MicroSDeckInterop } from '@lib'
 import { ListSearchDropdown } from '../modals/ListSearchModal'
 import {
@@ -61,47 +61,47 @@ import {
 } from '@types'
 import { DateFilterOptions } from './utils/DateFilterOptions'
 
-/**
- * Gets an entry icon for a collection based on if its user made.
- * @param entry The collection entry.
- * @returns The icon for the collection.
- */
-function getCollectionIcon(entry: any): IconType {
-    const collection = steamStores.collectionStore.userCollections.find(
-        (collection: SteamCollection) => collection.id === entry.data
-    )
-    if (collection?.bIsEditable) {
-        return FaUser
-    } else {
-        return FaSteam
-    }
+function updateFilterAt<T extends FilterType>(
+    containingGroupFilters: TabFilterSettings<FilterType>[],
+    index: number,
+    filter: TabFilterSettings<T>,
+    setContainingGroupFilters: React.Dispatch<React.SetStateAction<TabFilterSettings<FilterType>[]>>,
+    mutate: (params: TabFilterSettings<T>['params']) => void
+) {
+    const updatedFilter = { ...filter, params: { ...filter.params } }
+    mutate(updatedFilter.params)
+    const updatedFilters = [...containingGroupFilters]
+    updatedFilters[index] = updatedFilter
+    setContainingGroupFilters(updatedFilters)
 }
 
-/**
- * The options for a collection filter.
- */
+function getCollectionIcon(entry: any): IconType {
+    const collection = steamStores.collectionStore.GetCollection(entry.data)
+    return collection?.bIsEditable ? FaUser : FaSteam
+}
+
 const CollectionFilterOptions = ({
     index,
     setContainingGroupFilters,
     filter,
     containingGroupFilters,
 }: FilterOptionsProps<'collection'>) => {
-    const collectionDropdownOptions: SingleDropdownOption[] = steamStores.collectionStore.userCollections
-        .concat([{ displayName: t('GameList_Category_Hidden', 'Hidden', true), id: 'hidden' }] as any)
-        .map((collection: SteamCollection) => {
-            return {
-                label: collection.displayName,
-                data: collection.id,
-            }
-        })
+    const collectionDropdownOptions: SingleDropdownOption[] = useMemo(
+        () =>
+            steamStores.collectionStore.userCollections
+                .concat([{ displayName: t('GameList_Category_Hidden', 'Hidden', true), id: 'hidden' }] as any)
+                .map((collection: SteamCollection) => ({
+                    label: collection.displayName,
+                    data: collection.id,
+                })),
+        []
+    )
 
     function onChange(data: SingleDropdownOption) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.id = data.data
-        updatedFilter.params.name = data.label as string
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
+        updateFilterAt(containingGroupFilters, index, filter, setContainingGroupFilters, params => {
+            params.id = data.data
+            params.name = data.label as string
+        })
     }
 
     return (
@@ -121,31 +121,26 @@ const CollectionFilterOptions = ({
     )
 }
 
-/**
- * The options for a local collection filter.
- */
 const LocalCollectionFilterOptions = ({
     index,
     setContainingGroupFilters,
     filter,
     containingGroupFilters,
 }: FilterOptionsProps<'local collection'>) => {
-    const localCollectionDropdownOptions: SingleDropdownOption[] = Object.entries(
-        SettingsManager.getLocalCollections()
-    ).map(([id, localCollection]) => {
-        return {
-            label: localCollection.name,
-            data: id,
-        }
-    })
+    const localCollectionDropdownOptions: SingleDropdownOption[] = useMemo(
+        () =>
+            Object.entries(SettingsManager.getLocalCollections()).map(([id, localCollection]) => ({
+                label: localCollection.name,
+                data: id,
+            })),
+        []
+    )
 
     function onChange(data: SingleDropdownOption) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.id = data.data
-        updatedFilter.params.name = data.label as string
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
+        updateFilterAt(containingGroupFilters, index, filter, setContainingGroupFilters, params => {
+            params.id = data.data
+            params.name = data.label as string
+        })
     }
 
     if (localCollectionDropdownOptions.length === 0) {
@@ -177,35 +172,44 @@ const LocalCollectionFilterOptions = ({
     )
 }
 
-/**
- * The options for an installed filter.
- */
-const InstalledFilterOptions = ({
-    index,
-    setContainingGroupFilters,
-    filter,
-    containingGroupFilters,
-}: FilterOptionsProps<'installed'>) => {
-    function onChange(checked: boolean) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.installed = checked ?? false
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
+function createToggleFilterOptions<T extends 'installed' | 'family sharing' | 'demo' | 'coming soon' | 'streamable'>(
+    getLabel: () => string,
+    paramKey: keyof TabFilterSettings<T>['params']
+) {
+    return ({ index, setContainingGroupFilters, filter, containingGroupFilters }: FilterOptionsProps<T>) => {
+        function onChange(checked: boolean) {
+            updateFilterAt(containingGroupFilters, index, filter, setContainingGroupFilters, params => {
+                ;(params as Record<string, boolean>)[paramKey as string] = checked ?? false
+            })
+        }
+        return (
+            <ToggleField
+                label={getLabel()}
+                checked={(filter.params as Record<string, boolean>)[paramKey as string]}
+                onChange={onChange}
+            />
+        )
     }
-
-    return (
-        <ToggleField
-            label={t('LABEL_IS_INSTALLED', 'Is installed?')}
-            checked={filter.params.installed}
-            onChange={onChange}
-        />
-    )
 }
 
-/**
- * The options for a regex filter.
- */
+const InstalledFilterOptions = createToggleFilterOptions<'installed'>(
+    () => t('LABEL_IS_INSTALLED', 'Is installed?'),
+    'installed'
+)
+const FamilySharingFilterOptions = createToggleFilterOptions<'family sharing'>(
+    () => t('LABEL_FAMILY_SHARING_OPTION', 'Is from a family member?'),
+    'isFamilyShared'
+)
+const DemoFilterOptions = createToggleFilterOptions<'demo'>(() => t('LABEL_IS_DEMO_OPTION', 'Is demo?'), 'isDemo')
+const ComingSoonFilterOptions = createToggleFilterOptions<'coming soon'>(
+    () => t('LABEL_IS_COMING_SOON', 'Is Coming Soon?'),
+    'isComingSoon'
+)
+const StreamableFilterOptions = createToggleFilterOptions<'streamable'>(
+    () => t('LABEL_IS_STREAMABLE_OPTION', 'Is streamable?'),
+    'isStreamable'
+)
+
 const RegexFilterOptions = ({
     index,
     setContainingGroupFilters,
@@ -213,30 +217,38 @@ const RegexFilterOptions = ({
     containingGroupFilters,
 }: FilterOptionsProps<'regex'>) => {
     function onChange(e: React.ChangeEvent<HTMLInputElement>) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.regex = e?.target.value
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
+        updateFilterAt(containingGroupFilters, index, filter, setContainingGroupFilters, params => {
+            params.regex = e?.target.value
+        })
+    }
+
+    function onCaseChange(checked: boolean) {
+        updateFilterAt(containingGroupFilters, index, filter, setContainingGroupFilters, params => {
+            params.caseInsensitive = checked
+        })
     }
 
     return (
-        <Field
-            label='Regex'
-            description={
-                <TextField
-                    value={filter.params.regex}
-                    placeholder={t('PLACEHOLDER_REGULAR_EXPRESSION', 'Input a Regular Expression')}
-                    onChange={onChange}
-                />
-            }
-        />
+        <>
+            <Field
+                label='Regex'
+                description={
+                    <TextField
+                        value={filter.params.regex}
+                        placeholder={t('PLACEHOLDER_REGULAR_EXPRESSION', 'Input a Regular Expression')}
+                        onChange={onChange}
+                    />
+                }
+            />
+            <ToggleField
+                label={t('LABEL_REGEX_CASE_INSENSITIVE', 'Case-insensitive')}
+                checked={!!filter.params.caseInsensitive}
+                onChange={onCaseChange}
+            />
+        </>
     )
 }
 
-/**
- * The options for a friends filter.
- */
 const FriendsFilterOptions = ({
     index,
     setContainingGroupFilters,
@@ -245,33 +257,38 @@ const FriendsFilterOptions = ({
 }: FilterOptionsProps<'friends'>) => {
     const { currentUsersFriends } = useTabMasterContext()
 
-    const dropdownOptions: DropdownOption[] = currentUsersFriends
-        .sort((friendA: FriendEntry, friendB: FriendEntry) => friendA.name.localeCompare(friendB.name))
-        .map((friend: FriendEntry) => {
+    const { dropdownOptions, friendNameMap } = useMemo(() => {
+        const sorted = [...currentUsersFriends].sort((a: FriendEntry, b: FriendEntry) => a.name.localeCompare(b.name))
+        const map = new Map<number, string>()
+        const opts: DropdownOption[] = sorted.map(friend => {
+            map.set(friend.steamid, friend.name)
             return { label: friend.name, data: friend.steamid }
         })
-    const selected: DropdownOption[] = filter.params.friends.map((id: number) => {
-        return {
-            label: currentUsersFriends.find(friend => friend.steamid === id)!.name,
-            data: id,
-        }
-    })
-    const friendsMode = filter.params.mode
+        return { dropdownOptions: opts, friendNameMap: map }
+    }, [currentUsersFriends])
+
+    const selected: DropdownOption[] = useMemo(
+        () =>
+            filter.params.friends.reduce<DropdownOption[]>((acc, id) => {
+                const name = friendNameMap.get(id)
+                if (name !== undefined) acc.push({ label: name, data: id })
+                return acc
+            }, []),
+        [filter.params.friends, friendNameMap]
+    )
 
     function onChange(selected: DropdownOption[], mode: LogicalMode) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.friends = selected.map(friendEntry => friendEntry.data as number)
-        updatedFilter.params.mode = mode
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
+        updateFilterAt(containingGroupFilters, index, filter, setContainingGroupFilters, params => {
+            params.friends = selected.map(friendEntry => friendEntry.data as number)
+            params.mode = mode
+        })
     }
 
     return (
         <ModeMultiSelect
             fieldLabel={t('LABEL_SELECTED_FRIENDS', 'Selected Friends')}
             dropdownLabel={t('LABEL_FRIENDS_OPTIONS_ADD_FRIEND', 'Add a friend')}
-            mode={friendsMode}
+            mode={filter.params.mode}
             options={dropdownOptions}
             selected={selected}
             onChange={onChange}
@@ -282,9 +299,6 @@ const FriendsFilterOptions = ({
     )
 }
 
-/**
- * The options for a tags filter.
- */
 const TagsFilterOptions = ({
     index,
     setContainingGroupFilters,
@@ -293,33 +307,41 @@ const TagsFilterOptions = ({
 }: FilterOptionsProps<'tags'>) => {
     const { allStoreTags } = useTabMasterContext()
 
-    const dropdownOptions: DropdownOption[] = allStoreTags
-        .sort((tagA: TagResponse, tagB: TagResponse) => tagA.string!.localeCompare(tagB.string!))
-        .map((storeTag: TagResponse) => {
-            return { label: storeTag.string, data: storeTag.tag }
+    const { dropdownOptions, tagNameMap } = useMemo(() => {
+        const sorted = [...allStoreTags].sort((a: TagResponse, b: TagResponse) =>
+            (a.string ?? '').localeCompare(b.string ?? '')
+        )
+        const map = new Map<number, string>()
+        const opts: DropdownOption[] = sorted.map(storeTag => {
+            const label = storeTag.string ?? ''
+            map.set(storeTag.tag, label)
+            return { label, data: storeTag.tag }
         })
-    const selected: DropdownOption[] = filter.params.tags.map((tagNum: number) => {
-        return {
-            label: allStoreTags.find(tag => tag.tag === tagNum)!.string,
-            data: tagNum,
-        }
-    })
-    const tagsMode = filter.params.mode
+        return { dropdownOptions: opts, tagNameMap: map }
+    }, [allStoreTags])
+
+    const selected: DropdownOption[] = useMemo(
+        () =>
+            filter.params.tags.reduce<DropdownOption[]>((acc, tagNum) => {
+                const label = tagNameMap.get(tagNum)
+                if (label !== undefined) acc.push({ label, data: tagNum })
+                return acc
+            }, []),
+        [filter.params.tags, tagNameMap]
+    )
 
     function onChange(selected: DropdownOption[], mode: LogicalMode) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.tags = selected.map(tagEntry => tagEntry.data as number)
-        updatedFilter.params.mode = mode
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
+        updateFilterAt(containingGroupFilters, index, filter, setContainingGroupFilters, params => {
+            params.tags = selected.map(tagEntry => tagEntry.data as number)
+            params.mode = mode
+        })
     }
 
     return (
         <ModeMultiSelect
             fieldLabel={t('LABEL_SELECTED_TAGS', 'Selected Tags')}
             dropdownLabel={t('LABEL_TAGS_OPTIONS_ADD_TAG', 'Add a tag')}
-            mode={tagsMode}
+            mode={filter.params.mode}
             options={dropdownOptions}
             selected={selected}
             onChange={onChange}
@@ -330,97 +352,55 @@ const TagsFilterOptions = ({
     )
 }
 
-/**
- * The options for a whitelist filter.
- */
-const WhitelistFilterOptions = ({
-    index,
-    setContainingGroupFilters,
-    filter,
-    containingGroupFilters,
-}: FilterOptionsProps<'whitelist'>) => {
-    let appsList: SteamAppOverview[] = getAllOverviewsFromTypes(['games', 'music', 'software'])
-    const selected: DropdownOption[] = []
+function createAppListFilterOptions<T extends 'whitelist' | 'blacklist'>(getFieldLabel: () => string) {
+    return ({ index, setContainingGroupFilters, filter, containingGroupFilters }: FilterOptionsProps<T>) => {
+        const { dropdownOptions, appsById } = useMemo(() => {
+            const appsList = getAllOverviewsFromTypes(['games', 'music', 'software'])
+            const map = new Map<number, SteamAppOverview>()
+            const opts: DropdownOption[] = appsList.map(game => {
+                map.set(game.appid, game)
+                return { label: game.display_name, data: { appid: game.appid, appType: game.app_type } }
+            })
+            return { dropdownOptions: opts, appsById: map }
+        }, [])
 
-    for (const gameid of filter.params.games) {
-        const game = appsList.find(game => game.appid === gameid)
+        const selected: DropdownOption[] = useMemo(() => {
+            const list: DropdownOption[] = []
+            for (const gameid of filter.params.games) {
+                const game = appsById.get(gameid)
+                if (game) list.push({ label: game.display_name, data: { appid: game.appid, appType: game.app_type } })
+            }
+            return list
+        }, [filter.params.games, appsById])
 
-        if (game) selected.push({ label: game.display_name, data: { appid: game.appid, appType: game.app_type } })
+        function onChange(selected: DropdownOption[]) {
+            updateFilterAt(containingGroupFilters, index, filter, setContainingGroupFilters, params => {
+                params.games = selected.map(gameEntry => gameEntry.data.appid as number)
+            })
+        }
+
+        return (
+            <MultiSelect
+                fieldLabel={getFieldLabel()}
+                dropdownLabel={t('LABEL_ADD_APP', 'Add an app')}
+                options={dropdownOptions}
+                selected={selected}
+                onChange={onChange}
+                entryLabel={t('LABEL_YOUR_APPS', 'Your Apps')}
+                determineEntryIcon={getAppIconType}
+                TriggerIcon={MdApps}
+            />
+        )
     }
-
-    const dropdownOptions: DropdownOption[] = appsList.map((game: SteamAppOverview) => {
-        return { label: game.display_name, data: { appid: game.appid, appType: game.app_type } }
-    })
-
-    function onChange(selected: DropdownOption[]) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.games = selected.map(gameEntry => gameEntry.data.appid as number)
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
-    }
-
-    return (
-        <MultiSelect
-            fieldLabel={t('LABEL_WHITELISTED_APPS', 'Whitelisted Apps')}
-            dropdownLabel={t('LABEL_ADD_APP', 'Add an app')}
-            options={dropdownOptions}
-            selected={selected}
-            onChange={onChange}
-            entryLabel={t('LABEL_YOUR_APPS', 'Your Apps')}
-            determineEntryIcon={getAppIconType}
-            TriggerIcon={MdApps}
-        />
-    )
 }
 
-/**
- * The options for a blacklist filter.
- */
-const BlackListFilterOptions = ({
-    index,
-    setContainingGroupFilters,
-    filter,
-    containingGroupFilters,
-}: FilterOptionsProps<'blacklist'>) => {
-    let appsList: SteamAppOverview[] = getAllOverviewsFromTypes(['games', 'music', 'software'])
-    const selected: DropdownOption[] = []
+const WhitelistFilterOptions = createAppListFilterOptions<'whitelist'>(() =>
+    t('LABEL_WHITELISTED_APPS', 'Whitelisted Apps')
+)
+const BlackListFilterOptions = createAppListFilterOptions<'blacklist'>(() =>
+    t('LABEL_BLACKLISTED_APPS', 'Blacklisted Apps')
+)
 
-    for (const gameid of filter.params.games) {
-        const game = appsList.find(game => game.appid === gameid)
-
-        if (game) selected.push({ label: game.display_name, data: { appid: game.appid, appType: game.app_type } })
-    }
-
-    const dropdownOptions: DropdownOption[] = appsList.map((game: SteamAppOverview) => {
-        return { label: game.display_name, data: { appid: game.appid, appType: game.app_type } }
-    })
-
-    function onChange(selected: DropdownOption[]) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.games = selected.map(gameEntry => gameEntry.data.appid as number)
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
-    }
-
-    return (
-        <MultiSelect
-            fieldLabel={t('LABEL_BLACKLISTED_APPS', 'Blacklisted Apps')}
-            dropdownLabel={t('LABEL_ADD_APP', 'Add an app')}
-            options={dropdownOptions}
-            selected={selected}
-            onChange={onChange}
-            entryLabel={t('LABEL_YOUR_APPS', 'Your Apps')}
-            determineEntryIcon={getAppIconType}
-            TriggerIcon={MdApps}
-        />
-    )
-}
-
-/**
- * The options for a merge filter.
- */
 const MergeFilterOptions = ({
     index,
     filter,
@@ -428,29 +408,22 @@ const MergeFilterOptions = ({
     setContainingGroupFilters,
 }: FilterOptionsProps<'merge'>) => {
     const tabMasterManager = useTabMasterContext().tabMasterManager
-    const initialParams = {
+    const [isEditing, setIsEditing] = useState<boolean>(filter.params.filters.length !== 0)
+    const [mergeParams, setMergeParams] = useState<TabFilterSettings<'merge'>['params']>(() => ({
         filters: [...filter.params.filters],
         mode: filter.params.mode,
-    }
+    }))
 
-    const [isEditing, setIsEditing] = useState<boolean>(filter.params.filters.length !== 0)
-    const [mergeParams, setMergeParams] = useState<TabFilterSettings<'merge'>['params']>(initialParams)
-
-    function saveMerge(mergeParams: TabFilterSettings<'merge'>['params']) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.filters = mergeParams.filters
-        updatedFilter.params.mode = mergeParams.mode
-
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-
+    function saveMerge(nextMergeParams: TabFilterSettings<'merge'>['params']) {
+        updateFilterAt(containingGroupFilters, index, filter, setContainingGroupFilters, params => {
+            params.filters = nextMergeParams.filters
+            params.mode = nextMergeParams.mode
+        })
         setIsEditing(true)
-        setMergeParams({ ...mergeParams })
-        setContainingGroupFilters(updatedFilters)
+        setMergeParams({ ...nextMergeParams })
     }
 
     function onClick() {
-        //*this is necessary to close the modal
         const modal: { instance: any } = { instance: null }
         modal.instance = showModal(
             <TabMasterContextProvider tabMasterManager={tabMasterManager}>
@@ -476,9 +449,9 @@ const MergeFilterOptions = ({
             </div>
             <div style={{ marginTop: '7px', fontWeight: 'bold' }}>{t('TITLE_FILTERS', 'Filters')}:</div>
             <div className='merge-filter-entries'>
-                {mergeParams.filters.map(filter => (
-                    <div style={{ marginTop: '3px' }}>
-                        <FilterPreview filter={filter} />
+                {mergeParams.filters.map((subFilter, idx) => (
+                    <div key={idx} style={{ marginTop: '3px' }}>
+                        <FilterPreview filter={subFilter} />
                     </div>
                 ))}
             </div>
@@ -486,185 +459,76 @@ const MergeFilterOptions = ({
     )
 }
 
-/**
- * The options for a platform filter.
- */
 const PlatformFilterOptions = ({
     index,
     setContainingGroupFilters,
     filter,
     containingGroupFilters,
 }: FilterOptionsProps<'platform'>) => {
-    const dropdownOptions: DropdownOption[] = [
-        { label: 'Steam', data: 'steam' },
-        { label: t('LibraryTab_NonSteam', 'Non Steam', true), data: 'nonSteam' },
-    ]
+    const dropdownOptions: DropdownOption[] = useMemo(
+        () => [
+            { label: 'Steam', data: 'steam' },
+            { label: t('LibraryTab_NonSteam', 'Non Steam', true), data: 'nonSteam' },
+        ],
+        []
+    )
 
     function onChange(selected: DropdownOption) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.platform = selected.data
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
+        updateFilterAt(containingGroupFilters, index, filter, setContainingGroupFilters, params => {
+            params.platform = selected.data
+        })
     }
 
     return (
         <Field
             label={t('LABEL_SELECTED_PLATFORM', 'Selected Platform')}
             description={
-                <Dropdown
-                    rgOptions={dropdownOptions}
-                    selectedOption={(filter as TabFilterSettings<'platform'>).params.platform}
-                    onChange={onChange}
-                />
+                <Dropdown rgOptions={dropdownOptions} selectedOption={filter.params.platform} onChange={onChange} />
             }
         />
     )
 }
 
-/**
- * The options for a deck compatibility filter.
- */
-const DeckCompatFilterOptions = ({
-    index,
-    setContainingGroupFilters,
-    filter,
-    containingGroupFilters,
-}: FilterOptionsProps<'deck compatibility'>) => {
-    const dropdownOptions: DropdownOption[] = [0, 1, 2, 3].map(level => {
-        return { label: compatCategoryToLabel(level), data: level }
-    })
+function createCompatFilterOptions<
+    T extends 'deck compatibility' | 'steamos compatibility' | 'machine compatibility' | 'frame compatibility',
+>(levels: readonly number[], toLabel: (level: number) => string) {
+    return ({ index, setContainingGroupFilters, filter, containingGroupFilters }: FilterOptionsProps<T>) => {
+        const dropdownOptions: DropdownOption[] = useMemo(
+            () => levels.map(level => ({ label: toLabel(level), data: level })),
+            []
+        )
 
-    function onChange(selected: DropdownOption) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.category = selected.data
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
+        function onChange(selected: DropdownOption) {
+            updateFilterAt(containingGroupFilters, index, filter, setContainingGroupFilters, params => {
+                params.category = selected.data
+            })
+        }
+
+        return (
+            <Field
+                label={t('LABEL_SELECTED_COMPATIBILITY', 'Selected Compatibility')}
+                description={
+                    <Dropdown rgOptions={dropdownOptions} selectedOption={filter.params.category} onChange={onChange} />
+                }
+            />
+        )
     }
-
-    return (
-        <Field
-            label={t('LABEL_SELECTED_COMPATIBILITY', 'Selected Compatibility')}
-            description={
-                <Dropdown
-                    rgOptions={dropdownOptions}
-                    selectedOption={(filter as TabFilterSettings<'deck compatibility'>).params.category}
-                    onChange={onChange}
-                />
-            }
-        />
-    )
 }
 
-/**
- * The options for a steamOS compatibility filter.
- */
-const SteamOSCompatFilterOptions = ({
-    index,
-    setContainingGroupFilters,
-    filter,
-    containingGroupFilters,
-}: FilterOptionsProps<'steamos compatibility'>) => {
-    const dropdownOptions: DropdownOption[] = [0, 1, 2].map(level => {
-        return { label: steamOSCompatCategoryToLabel(level), data: level }
-    })
+const DeckCompatFilterOptions = createCompatFilterOptions<'deck compatibility'>([0, 1, 2, 3], compatCategoryToLabel)
+const SteamOSCompatFilterOptions = createCompatFilterOptions<'steamos compatibility'>(
+    [0, 1, 2],
+    steamOSCompatCategoryToLabel
+)
+const SteamMachineCompatFilterOptions = createCompatFilterOptions<'machine compatibility'>(
+    [0, 1, 2, 3],
+    steamMachineCompatCategoryToLabel
+)
+const SteamFrameCompatFilterOptions = createCompatFilterOptions<'frame compatibility'>(
+    [0, 1, 2, 3],
+    steamFrameCompatCategoryToLabel
+)
 
-    function onChange(selected: DropdownOption) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.category = selected.data
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
-    }
-
-    return (
-        <Field
-            label={t('LABEL_SELECTED_COMPATIBILITY', 'Selected Compatibility')}
-            description={
-                <Dropdown
-                    rgOptions={dropdownOptions}
-                    selectedOption={(filter as TabFilterSettings<'steamos compatibility'>).params.category}
-                    onChange={onChange}
-                />
-            }
-        />
-    )
-}
-
-/**
- * The options for a steammachine compatibility filter.
- */
-const SteamMachineCompatFilterOptions = ({
-    index,
-    setContainingGroupFilters,
-    filter,
-    containingGroupFilters,
-}: FilterOptionsProps<'machine compatibility'>) => {
-    const dropdownOptions: DropdownOption[] = [0, 1, 2].map(level => {
-        return { label: steamMachineCompatCategoryToLabel(level), data: level }
-    })
-
-    function onChange(selected: DropdownOption) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.category = selected.data
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
-    }
-
-    return (
-        <Field
-            label={t('LABEL_SELECTED_COMPATIBILITY', 'Selected Compatibility')}
-            description={
-                <Dropdown
-                    rgOptions={dropdownOptions}
-                    selectedOption={(filter as TabFilterSettings<'machine compatibility'>).params.category}
-                    onChange={onChange}
-                />
-            }
-        />
-    )
-}
-
-/**
- * The options for a steam frame compatibility filter.
- */
-const SteamFrameCompatFilterOptions = ({
-    index,
-    setContainingGroupFilters,
-    filter,
-    containingGroupFilters,
-}: FilterOptionsProps<'frame compatibility'>) => {
-    const dropdownOptions: DropdownOption[] = [0, 1, 2].map(level => {
-        return { label: steamFrameCompatCategoryToLabel(level), data: level }
-    })
-
-    function onChange(selected: DropdownOption) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.category = selected.data
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
-    }
-
-    return (
-        <Field
-            label={t('LABEL_SELECTED_COMPATIBILITY', 'Selected Compatibility')}
-            description={
-                <Dropdown
-                    rgOptions={dropdownOptions}
-                    selectedOption={(filter as TabFilterSettings<'frame compatibility'>).params.category}
-                    onChange={onChange}
-                />
-            }
-        />
-    )
-}
-
-/**
- * The options for a review score filter.
- */
 const ReviewScoreFilterOptions = ({
     index,
     setContainingGroupFilters,
@@ -676,28 +540,11 @@ const ReviewScoreFilterOptions = ({
     const [reviewType, setReviewType] = useState<ReviewScoreType>(filter.params.type)
 
     function updateFilter(threshold: number, threshType: ThresholdCondition, scoreType: ReviewScoreType) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.scoreThreshold = threshold
-        updatedFilter.params.condition = threshType
-        updatedFilter.params.type = scoreType
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
-    }
-
-    function onSliderChange(value: number) {
-        updateFilter(value, thresholdType, reviewType)
-        setValue(value)
-    }
-
-    function onThreshTypeChange({ data: threshType }: { data: ThresholdCondition }) {
-        updateFilter(value, threshType, reviewType)
-        setThresholdType(threshType)
-    }
-
-    function onReviewTypeChange({ data: type }: { data: ReviewScoreType }) {
-        updateFilter(value, thresholdType, type)
-        setReviewType(type)
+        updateFilterAt(containingGroupFilters, index, filter, setContainingGroupFilters, params => {
+            params.scoreThreshold = threshold
+            params.condition = threshType
+            params.type = scoreType
+        })
     }
 
     return (
@@ -705,7 +552,15 @@ const ReviewScoreFilterOptions = ({
             label={getReviewScoreFilterLabel(value, thresholdType, reviewType)}
             description={
                 <Focusable style={{ display: 'flex', flexDirection: 'row' }}>
-                    <Slider value={value} min={0} max={100} onChange={onSliderChange} />
+                    <Slider
+                        value={value}
+                        min={0}
+                        max={100}
+                        onChange={v => {
+                            updateFilter(v, thresholdType, reviewType)
+                            setValue(v)
+                        }}
+                    />
                     <div style={{ marginLeft: '12px', marginRight: '10px' }}>
                         <Dropdown
                             rgOptions={[
@@ -713,14 +568,20 @@ const ReviewScoreFilterOptions = ({
                                 { label: 'Steam ', data: 'steampercent' },
                             ]}
                             selectedOption={reviewType}
-                            onChange={onReviewTypeChange}
+                            onChange={({ data: type }: { data: ReviewScoreType }) => {
+                                updateFilter(value, thresholdType, type)
+                                setReviewType(type)
+                            }}
                         />
                     </div>
                     <div>
                         <Dropdown
                             rgOptions={getLeastMostThresholdOptions()}
                             selectedOption={thresholdType}
-                            onChange={onThreshTypeChange}
+                            onChange={({ data: threshType }: { data: ThresholdCondition }) => {
+                                updateFilter(value, threshType, reviewType)
+                                setThresholdType(threshType)
+                            }}
                         />
                     </div>
                 </Focusable>
@@ -729,42 +590,22 @@ const ReviewScoreFilterOptions = ({
     )
 }
 
-/**
- * The options for a time played filter.
- */
 const TimePlayedFilterOptions = ({
     index,
     setContainingGroupFilters,
     filter,
     containingGroupFilters,
-}: FilterOptionsProps<'time played'>) => {
+}: FilterOptionsProps<'time played' | 'recent playtime'>) => {
     const [time, setTime] = useState<number>(filter.params.timeThreshold)
     const [units, setUnits] = useState<TimeUnit>(filter.params.units)
     const [thresholdType, setThresholdType] = useState<ThresholdCondition>(filter.params.condition)
 
-    function updateFilter(threshold: number, threshType: ThresholdCondition, units: TimeUnit) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.timeThreshold = threshold
-        updatedFilter.params.condition = threshType
-        updatedFilter.params.units = units
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
-    }
-
-    function onSliderChange(value: number) {
-        updateFilter(value, thresholdType, units)
-        setTime(value)
-    }
-
-    function onUnitChange({ data: units }: { data: TimeUnit }) {
-        updateFilter(time, thresholdType, units)
-        setUnits(units)
-    }
-
-    function onThreshTypeChange({ data: threshType }: { data: ThresholdCondition }) {
-        updateFilter(time, threshType, units)
-        setThresholdType(threshType)
+    function updateFilter(threshold: number, threshType: ThresholdCondition, nextUnits: TimeUnit) {
+        updateFilterAt(containingGroupFilters, index, filter, setContainingGroupFilters, params => {
+            params.timeThreshold = threshold
+            params.condition = threshType
+            params.units = nextUnits
+        })
     }
 
     return (
@@ -772,15 +613,33 @@ const TimePlayedFilterOptions = ({
             label={getTimePlayed(time, thresholdType, units)}
             description={
                 <Focusable style={{ display: 'flex', flexDirection: 'row' }}>
-                    <Slider value={time} min={0} max={300} onChange={onSliderChange} />
+                    <Slider
+                        value={time}
+                        min={0}
+                        max={300}
+                        onChange={v => {
+                            updateFilter(v, thresholdType, units)
+                            setTime(v)
+                        }}
+                    />
                     <div style={{ marginLeft: '12px', marginRight: '10px' }}>
-                        <Dropdown rgOptions={getTimeOptions()} selectedOption={units} onChange={onUnitChange} />
+                        <Dropdown
+                            rgOptions={getTimeOptions()}
+                            selectedOption={units}
+                            onChange={({ data: nextUnits }: { data: TimeUnit }) => {
+                                updateFilter(time, thresholdType, nextUnits)
+                                setUnits(nextUnits)
+                            }}
+                        />
                     </div>
                     <div>
                         <Dropdown
                             rgOptions={getLeastMostThresholdOptions()}
                             selectedOption={thresholdType}
-                            onChange={onThreshTypeChange}
+                            onChange={({ data: threshType }: { data: ThresholdCondition }) => {
+                                updateFilter(time, threshType, units)
+                                setThresholdType(threshType)
+                            }}
                         />
                     </div>
                 </Focusable>
@@ -789,9 +648,6 @@ const TimePlayedFilterOptions = ({
     )
 }
 
-/**
- * The options for a size on disk filter.
- */
 const SizeOnDiskFilterOptions = ({
     index,
     setContainingGroupFilters,
@@ -803,12 +659,10 @@ const SizeOnDiskFilterOptions = ({
     const [thresholdType, setThresholdType] = useState<ThresholdCondition>(filter.params.condition)
 
     function updateFilter(threshold: number, threshType: ThresholdCondition) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.gbThreshold = threshold
-        updatedFilter.params.condition = threshType
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
+        updateFilterAt(containingGroupFilters, index, filter, setContainingGroupFilters, params => {
+            params.gbThreshold = threshold
+            params.condition = threshType
+        })
     }
 
     function onSliderChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -819,13 +673,7 @@ const SizeOnDiskFilterOptions = ({
 
         updateFilter(parsedValue, thresholdType)
         setNumericValue(parsedValue)
-
         setValue(e?.target.value)
-    }
-
-    function onThreshTypeChange({ data: threshType }: { data: ThresholdCondition }) {
-        updateFilter(numericValue, threshType)
-        setThresholdType(threshType)
     }
 
     return (
@@ -838,7 +686,10 @@ const SizeOnDiskFilterOptions = ({
                         <Dropdown
                             rgOptions={getLeastMostThresholdOptions()}
                             selectedOption={thresholdType}
-                            onChange={onThreshTypeChange}
+                            onChange={({ data: threshType }: { data: ThresholdCondition }) => {
+                                updateFilter(numericValue, threshType)
+                                setThresholdType(threshType)
+                            }}
                         />
                     </div>
                 </Focusable>
@@ -847,199 +698,41 @@ const SizeOnDiskFilterOptions = ({
     )
 }
 
-/**
- * The options for a release date filter.
- */
-const ReleaseDateFilterOptions = ({
-    index,
-    setContainingGroupFilters,
-    filter,
-    containingGroupFilters,
-}: FilterOptionsProps<'release date'>) => {
-    return (
-        <DateFilterOptions
-            index={index}
-            setContainingGroupFilters={setContainingGroupFilters}
-            filter={filter}
-            containingGroupFilters={containingGroupFilters}
-        />
-    )
-}
-
-/**
- * The options for a purchase date filter.
- */
-const PurchaseDateFilterOptions = ({
-    index,
-    setContainingGroupFilters,
-    filter,
-    containingGroupFilters,
-}: FilterOptionsProps<'purchase date'>) => {
-    return (
-        <DateFilterOptions
-            index={index}
-            setContainingGroupFilters={setContainingGroupFilters}
-            filter={filter}
-            containingGroupFilters={containingGroupFilters}
-        />
-    )
-}
-
-/**
- * The options for a last played filter.
- */
-const LastPlayedFilterOptions = ({
-    index,
-    setContainingGroupFilters,
-    filter,
-    containingGroupFilters,
-}: FilterOptionsProps<'last played'>) => {
-    return (
-        <DateFilterOptions
-            index={index}
-            setContainingGroupFilters={setContainingGroupFilters}
-            filter={filter}
-            containingGroupFilters={containingGroupFilters}
-        />
-    )
-}
-
-/**
- * The options for a family sharing filter.
- */
-const FamilySharingFilterOptions = ({
-    index,
-    setContainingGroupFilters,
-    filter,
-    containingGroupFilters,
-}: FilterOptionsProps<'family sharing'>) => {
-    function onChange(checked: boolean) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.isFamilyShared = checked ?? false
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
-    }
-
-    return (
-        <ToggleField
-            label={t('LABEL_FAMILY_SHARING_OPTION', 'Is from a family member?')}
-            checked={filter.params.isFamilyShared}
-            onChange={onChange}
-        />
-    )
-}
-
-/**
- * The options for a demo filter.
- */
-const DemoFilterOptions = ({
-    index,
-    setContainingGroupFilters,
-    filter,
-    containingGroupFilters,
-}: FilterOptionsProps<'demo'>) => {
-    function onChange(checked: boolean) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.isDemo = checked ?? false
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
-    }
-
-    return (
-        <ToggleField label={t('LABEL_IS_DEMO_OPTION', 'Is demo?')} checked={filter.params.isDemo} onChange={onChange} />
-    )
-}
-
-/**
- * The options for a coming soon filter.
- */
-const ComingSoonFilterOptions = ({
-    index,
-    setContainingGroupFilters,
-    filter,
-    containingGroupFilters,
-}: FilterOptionsProps<'coming soon'>) => {
-    function onChange(checked: boolean) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.isComingSoon = checked ?? false
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
-    }
-
-    return (
-        <ToggleField
-            label={t('LABEL_IS_COMING_SOON', 'Is Coming Soon?')}
-            checked={filter.params.isComingSoon}
-            onChange={onChange}
-        />
-    )
-}
-
-/**
- * The options for a streamable filter.
- */
-const StreamableFilterOptions = ({
-    index,
-    setContainingGroupFilters,
-    filter,
-    containingGroupFilters,
-}: FilterOptionsProps<'streamable'>) => {
-    function onChange(checked: boolean) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.isStreamable = checked ?? false
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
-    }
-
-    return (
-        <ToggleField
-            label={t('LABEL_IS_STREAMABLE_OPTION', 'Is streamable?')}
-            checked={filter.params.isStreamable}
-            onChange={onChange}
-        />
-    )
-}
-
-/**
- * The options for a cloud save filter.
- */
 const SteamFeatureFilterOptions = ({
     index,
     setContainingGroupFilters,
     filter,
     containingGroupFilters,
 }: FilterOptionsProps<'steam features'>) => {
-    const dropdownOptions: DropdownOption[] = STEAM_FEATURES_TO_RENDER.map((featureId: number) => {
-        // @ts-ignore
-        return { label: STEAM_FEATURES_ID_MAP[featureId.toString()].display_name, data: featureId }
-    })
-    const selected: DropdownOption[] = filter.params.features.map((featureId: number) => {
-        return {
-            // @ts-ignore
-            label: STEAM_FEATURES_ID_MAP[featureId.toString()].display_name,
-            data: featureId,
-        }
-    })
-    const featuresMode = filter.params.mode
+    const dropdownOptions: DropdownOption[] = useMemo(
+        () =>
+            STEAM_FEATURES_TO_RENDER.map((featureId: number) => ({
+                label: getSteamFeatureLabel(featureId),
+                data: featureId,
+            })),
+        []
+    )
+    const selected: DropdownOption[] = useMemo(
+        () =>
+            filter.params.features.map((featureId: number) => ({
+                label: getSteamFeatureLabel(featureId),
+                data: featureId,
+            })),
+        [filter.params.features]
+    )
 
     function onChange(selected: DropdownOption[], mode: LogicalMode) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.features = selected.map(featureEntry => featureEntry.data as number)
-        updatedFilter.params.mode = mode
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
+        updateFilterAt(containingGroupFilters, index, filter, setContainingGroupFilters, params => {
+            params.features = selected.map(featureEntry => featureEntry.data as number)
+            params.mode = mode
+        })
     }
 
     return (
         <ModeMultiSelect
             fieldLabel={t('LABEL_SELECTED_FEATURES', 'Selected Features')}
             dropdownLabel={t('LABEL_ADD_FEATURE', 'Add a feature')}
-            mode={featuresMode}
+            mode={filter.params.mode}
             options={dropdownOptions}
             selected={selected}
             onChange={onChange}
@@ -1050,9 +743,6 @@ const SteamFeatureFilterOptions = ({
     )
 }
 
-/**
- * The options for a achievements filter.
- */
 const AchievementsFilterOptions = ({
     index,
     setContainingGroupFilters,
@@ -1064,50 +754,47 @@ const AchievementsFilterOptions = ({
     const [thresholdCondition, setThresholdCondition] = useState<ThresholdCondition>(filter.params.condition)
 
     function updateFilter(threshold: number, threshCondition: ThresholdCondition, threshType: 'percent' | 'count') {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.threshold = threshold
-        updatedFilter.params.condition = threshCondition
-        updatedFilter.params.thresholdType = threshType
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
+        updateFilterAt(containingGroupFilters, index, filter, setContainingGroupFilters, params => {
+            params.threshold = threshold
+            params.condition = threshCondition
+            params.thresholdType = threshType
+        })
     }
 
-    function onSliderChange(value: number) {
-        updateFilter(value, thresholdCondition, thresholdType)
-        setValue(value)
-    }
-
-    function onThreshConditionChange({ data: threshCondition }: { data: ThresholdCondition }) {
-        updateFilter(value, threshCondition, thresholdType)
-        setThresholdCondition(threshCondition)
-    }
-
-    function onThreshTypeChange({ data: threshType }: { data: 'count' | 'percent' }) {
-        updateFilter(value, thresholdCondition, threshType)
-        setThresholdType(threshType)
-    }
-
-    let displayData = getAchievementDisplayData(thresholdCondition)
+    const displayData = getAchievementDisplayData(thresholdCondition)
 
     return (
         <Field
             label={`${value}${thresholdType === 'percent' ? '%' : ''} ${displayData}`}
             description={
                 <Focusable style={{ display: 'flex', flexDirection: 'row' }}>
-                    <Slider value={value} min={0} max={100} onChange={onSliderChange} />
+                    <Slider
+                        value={value}
+                        min={0}
+                        max={100}
+                        onChange={v => {
+                            updateFilter(v, thresholdCondition, thresholdType)
+                            setValue(v)
+                        }}
+                    />
                     <div style={{ marginLeft: '12px' }}>
                         <Dropdown
                             rgOptions={getLeastMostThresholdOptions()}
                             selectedOption={thresholdCondition}
-                            onChange={onThreshConditionChange}
+                            onChange={({ data: threshCondition }: { data: ThresholdCondition }) => {
+                                updateFilter(value, threshCondition, thresholdType)
+                                setThresholdCondition(threshCondition)
+                            }}
                         />
                     </div>
                     <div style={{ marginLeft: '12px' }}>
                         <Dropdown
                             rgOptions={getAchievementOptions()}
                             selectedOption={thresholdType}
-                            onChange={onThreshTypeChange}
+                            onChange={({ data: threshType }: { data: 'count' | 'percent' }) => {
+                                updateFilter(value, thresholdCondition, threshType)
+                                setThresholdType(threshType)
+                            }}
                         />
                     </div>
                 </Focusable>
@@ -1116,9 +803,6 @@ const AchievementsFilterOptions = ({
     )
 }
 
-/**
- * The options for an sd card filter
- */
 const SDCardFilterOptions = ({
     index,
     setContainingGroupFilters,
@@ -1134,9 +818,10 @@ const SDCardFilterOptions = ({
         },
         {
             label: t('LABEL_SPECIFIC_CARD', 'Specific Card'),
-            options: cardsAndGames.map(([card]) => {
-                return { label: card.name || card.uid, data: card.uid }
-            }),
+            options: cardsAndGames.map(([card]) => ({
+                label: card.name || card.uid,
+                data: card.uid,
+            })),
         },
         {
             label: t('LABEL_ANY_CARD', 'Any Card'),
@@ -1145,11 +830,9 @@ const SDCardFilterOptions = ({
     ]
 
     function onChange({ data }: SingleDropdownOption) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.card = data
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
+        updateFilterAt(containingGroupFilters, index, filter, setContainingGroupFilters, params => {
+            params.card = data
+        })
     }
 
     return (
@@ -1163,32 +846,31 @@ const SDCardFilterOptions = ({
                     disabled={!isMicroSDeckInstalled}
                 />
             }
-        /> //^ back compat for undefined as installed card
+        />
     )
 }
 
-/**
- * The options for an installed folder filter.
- */
 const InstallFolderFilterOptions = ({
     index,
     setContainingGroupFilters,
     filter,
     containingGroupFilters,
 }: FilterOptionsProps<'install folder'>) => {
-    const collectionDropdownOptions: SingleDropdownOption[] = installFolderStore.AllInstallFolders.map(folder => {
-        return {
-            label: folder.strUserLabel || folder.strDriveName,
-            data: folder.strDriveName,
-        }
-    })
+    const collectionDropdownOptions: SingleDropdownOption[] = useMemo(
+        () =>
+            (typeof installFolderStore !== 'undefined' ? installFolderStore.AllInstallFolders ?? [] : []).map(
+                folder => ({
+                    label: folder.strUserLabel || folder.strDriveName,
+                    data: folder.strDriveName,
+                })
+            ),
+        []
+    )
 
     function onChange(data: SingleDropdownOption) {
-        const updatedFilter = { ...filter }
-        updatedFilter.params.driveName = data.data
-        const updatedFilters = [...containingGroupFilters]
-        updatedFilters[index] = updatedFilter
-        setContainingGroupFilters(updatedFilters)
+        updateFilterAt(containingGroupFilters, index, filter, setContainingGroupFilters, params => {
+            params.driveName = data.data
+        })
     }
 
     return (
@@ -1201,17 +883,43 @@ const InstallFolderFilterOptions = ({
                     selectedOption={filter.params.driveName}
                     onChange={onChange}
                     TriggerIcon={IoGrid}
-                    determineEntryIcon={entry => {
-                        if (entry.bIsDefaultFolder) {
-                            return FaStar
-                        }
-
-                        return FaFolder
-                    }}
+                    determineEntryIcon={entry => (entry.bIsDefaultFolder ? FaStar : FaFolder)}
                 />
             }
         />
     )
+}
+
+const FILTER_OPTIONS_COMPONENTS: Record<FilterType, ComponentType<FilterOptionsProps<any>>> = {
+    collection: CollectionFilterOptions,
+    installed: InstalledFilterOptions,
+    regex: RegexFilterOptions,
+    friends: FriendsFilterOptions,
+    tags: TagsFilterOptions,
+    whitelist: WhitelistFilterOptions,
+    blacklist: BlackListFilterOptions,
+    merge: MergeFilterOptions,
+    platform: PlatformFilterOptions,
+    'deck compatibility': DeckCompatFilterOptions,
+    'steamos compatibility': SteamOSCompatFilterOptions,
+    'machine compatibility': SteamMachineCompatFilterOptions,
+    'frame compatibility': SteamFrameCompatFilterOptions,
+    'review score': ReviewScoreFilterOptions,
+    'time played': TimePlayedFilterOptions,
+    'recent playtime': TimePlayedFilterOptions,
+    'size on disk': SizeOnDiskFilterOptions,
+    'release date': DateFilterOptions,
+    'purchase date': DateFilterOptions,
+    'last played': DateFilterOptions,
+    'family sharing': FamilySharingFilterOptions,
+    demo: DemoFilterOptions,
+    'coming soon': ComingSoonFilterOptions,
+    streamable: StreamableFilterOptions,
+    'steam features': SteamFeatureFilterOptions,
+    achievements: AchievementsFilterOptions,
+    'sd card': SDCardFilterOptions,
+    'install folder': InstallFolderFilterOptions,
+    'local collection': LocalCollectionFilterOptions,
 }
 
 /**
@@ -1223,265 +931,17 @@ export const FilterOptions = ({
     containingGroupFilters,
     setContainingGroupFilters,
 }: FilterOptionsProps<FilterType>) => {
-    if (filter) {
-        const filterCopy = { ...filter, params: { ...filter.params } }
-        switch (filter.type) {
-            case 'collection':
-                return (
-                    <CollectionFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'collection'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'installed':
-                return (
-                    <InstalledFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'installed'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'regex':
-                return (
-                    <RegexFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'regex'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'friends':
-                return (
-                    <FriendsFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'friends'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'tags':
-                return (
-                    <TagsFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'tags'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'whitelist':
-                return (
-                    <WhitelistFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'whitelist'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'blacklist':
-                return (
-                    <BlackListFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'blacklist'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'merge':
-                return (
-                    <MergeFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'merge'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'platform':
-                return (
-                    <PlatformFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'platform'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'deck compatibility':
-                return (
-                    <DeckCompatFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'deck compatibility'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'steamos compatibility':
-                return (
-                    <SteamOSCompatFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'steamos compatibility'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'machine compatibility':
-                return (
-                    <SteamMachineCompatFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'machine compatibility'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'frame compatibility':
-                return (
-                    <SteamFrameCompatFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'frame compatibility'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'review score':
-                return (
-                    <ReviewScoreFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'review score'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'time played':
-                return (
-                    <TimePlayedFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'time played'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'size on disk':
-                return (
-                    <SizeOnDiskFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'size on disk'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'release date':
-                return (
-                    <ReleaseDateFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'release date'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'purchase date':
-                return (
-                    <PurchaseDateFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'purchase date'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'last played':
-                return (
-                    <LastPlayedFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'last played'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'family sharing':
-                return (
-                    <FamilySharingFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'family sharing'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'demo':
-                return (
-                    <DemoFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'demo'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'coming soon':
-                return (
-                    <ComingSoonFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'coming soon'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'streamable':
-                return (
-                    <StreamableFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'streamable'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'steam features':
-                return (
-                    <SteamFeatureFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'steam features'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'achievements':
-                return (
-                    <AchievementsFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'achievements'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'sd card':
-                return (
-                    <SDCardFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'sd card'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'install folder':
-                return (
-                    <InstallFolderFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'install folder'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            case 'local collection':
-                return (
-                    <LocalCollectionFilterOptions
-                        index={index}
-                        filter={filterCopy as TabFilterSettings<'local collection'>}
-                        containingGroupFilters={containingGroupFilters}
-                        setContainingGroupFilters={setContainingGroupFilters}
-                    />
-                )
-            default:
-                return <Fragment />
-        }
-    } else {
-        return <Fragment />
-    }
+    if (!filter) return <Fragment />
+    const Component = FILTER_OPTIONS_COMPONENTS[filter.type]
+    if (!Component) return <Fragment />
+
+    const filterCopy = { ...filter, params: { ...filter.params } }
+    return (
+        <Component
+            index={index}
+            filter={filterCopy}
+            containingGroupFilters={containingGroupFilters}
+            setContainingGroupFilters={setContainingGroupFilters}
+        />
+    )
 }

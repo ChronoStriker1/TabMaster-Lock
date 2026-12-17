@@ -17,12 +17,12 @@ import { LibraryMenuStyles } from '../styles/LibraryMenuStyles'
 import { DestructiveModal } from '../generic/DestructiveModal'
 import { PresetMenuItems } from './PresetMenu'
 import { TabListLabel } from '../other/TabListLabel'
-import { MicroSDeckInterop } from '@lib'
+import { MicroSDeckInterop, PythonInterop } from '@lib'
 import { TabProfilesSubMenu } from './TabProfileMenu'
 import { TabIdEntryType } from '../qam/QuickAccessContent'
 import { showAddCollectionModal } from '../modals/AddCollectionModal'
 import { TabLockMenu } from '../locks/TabLockMenu'
-import { useTabLocks } from '../locks/PinScreen'
+import { showTabPin, useTabLocks } from '../locks/PinScreen'
 import { trans_string as t } from '@utils'
 import { TabContainer } from '@types'
 
@@ -75,6 +75,41 @@ const LibraryMenuItems = ({ selectedTabId, closeMenu, isMicroSDeckInstalled }: L
     const locks = useTabLocks(tabMasterManager.locks)
     const lockMenu = <TabLockMenu locks={locks} id={selectedTabId} title={tabTitle ?? 'Tab'} />
     if (locks.isLocked(selectedTabId)) return lockMenu
+    if (locks.isParentalLocked()) {
+        return (
+            <>
+                {lockMenu}
+                <MenuItem onClick={() => showTabPin(locks, 'parental', '', 'Unlock TabMaster Editing')}>
+                    Unlock tab editing
+                </MenuItem>
+            </>
+        )
+    }
+
+    const handleExportTab = async () => {
+        if (!isCustomTab || !tabContainer) return
+        const customTab = tabContainer as CustomTabContainer
+        const folder = await PythonInterop.openFolder()
+        if (folder instanceof Error) return
+        const exported = await PythonInterop.exportTab(folder, {
+            id: customTab.id,
+            title: customTab.title,
+            position: customTab.position,
+            filters: customTab.filters,
+            filtersMode: customTab.filtersMode,
+            categoriesToInclude: customTab.categoriesToInclude,
+            autoHide: customTab.autoHide,
+            visibleToOthers: customTab.visibleToOthers,
+            displayAsCollection: customTab.displayAsCollection,
+            sortByOverride: customTab.sortByOverride,
+            flattenGroups: customTab.flattenGroups,
+        })
+        if (exported === true) {
+            PythonInterop.toast('Tab Exported', `Exported "${customTab.title}".`)
+        } else {
+            PythonInterop.toast('Export Failed', `Could not export "${customTab.title}".`)
+        }
+    }
 
     return (
         <>
@@ -113,13 +148,17 @@ const LibraryMenuItems = ({ selectedTabId, closeMenu, isMicroSDeckInstalled }: L
                             }
                         })}
                         onSave={(entries: ReorderableEntry<TabIdEntryType>[]) => {
-                            const currentOrder = visibleTabsList
+                            const currentOrder = [...visibleTabsList]
                                 .sort((a, b) => a.position - b.position)
                                 .map(entry => entry.id)
                             const newOrder = entries.map(entry => entry.data!.id)
 
-                            if (JSON.stringify(currentOrder) !== JSON.stringify(newOrder))
+                            if (
+                                currentOrder.length !== newOrder.length ||
+                                currentOrder.some((id, idx) => id !== newOrder[idx])
+                            ) {
                                 tabMasterManager.reorderTabs(newOrder)
+                            }
                         }}
                     />
                 </Focusable>
@@ -169,6 +208,14 @@ const LibraryMenuItems = ({ selectedTabId, closeMenu, isMicroSDeckInstalled }: L
                     }}
                 >
                     {t('LABEL_SNAPSHOT_TAB', 'Snapshot')}
+                </MenuItem>
+            )}
+            {isCustomTab && (
+                <MenuItem
+                    onOKActionDescription={`Export "${tabTitle}" to JSON`}
+                    onClick={() => void handleExportTab()}
+                >
+                    Export Tab
                 </MenuItem>
             )}
             <MenuItem
@@ -223,6 +270,7 @@ const HiddenItems = ({ hiddenTabsList, isMicroSDeckInstalled, onSelectTab }: Hid
         <>
             {hiddenTabsList.map(tabContainer => (
                 <MenuItemNoClose
+                    key={tabContainer.id}
                     onOKActionDescription={t('LABEL_TAB_UNHIDE', 'Unhide')}
                     onClick={() => {
                         onSelectTab(tabContainer.id)

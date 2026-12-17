@@ -27,7 +27,7 @@ function getPublicState(): SettingsManagerData {
 }
 
 export const SettingsContextProvider = ({ children }: SettingsContextProviderProps) => {
-    const [publicState, setPublicState] = useState<SettingsManagerData>(getPublicState())
+    const [publicState, setPublicState] = useState<SettingsManagerData>(getPublicState)
 
     useEffect(() => {
         function onUpdate() {
@@ -41,13 +41,5 @@ export const SettingsContextProvider = ({ children }: SettingsContextProviderPro
         }
     }, [])
 
-    return (
-        <SettingsContext.Provider
-            value={{
-                ...publicState,
-            }}
-        >
-            {children}
-        </SettingsContext.Provider>
-    )
+    return <SettingsContext.Provider value={publicState}>{children}</SettingsContext.Provider>
 }

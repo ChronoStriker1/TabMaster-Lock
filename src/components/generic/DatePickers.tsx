@@ -279,14 +279,18 @@ export const SimpleDatePickerModal = ({
         onSelectDate?.({ label: label, data: date })
     }
 
+    useEffect(() => {
+        if (!day || !month) return
+        const daysInMonth = getDaysInMonth(month, year)
+        if (day > daysInMonth) {
+            setDay(daysInMonth)
+        }
+    }, [day, month, year])
+
     const daySelector = useMemo(() => {
         if (!day) return
         const daysInMonth = getDaysInMonth(month!, year)
-        let _day = day
-        if (day > daysInMonth) {
-            _day = daysInMonth
-            setDay(daysInMonth)
-        }
+        const clampedDay = day > daysInMonth ? daysInMonth : day
         return (
             <EnhancedSelector
                 selectionBoxWidth={`${50 + (showDropdownIcons ? 25 : 0)}px`}
@@ -296,7 +300,7 @@ export const SimpleDatePickerModal = ({
                 labelCenter={centerSelectorLabels ?? true}
                 {...selectorProps}
                 rgOptions={dayOptions.slice(0, daysInMonth)}
-                selectedOption={_day}
+                selectedOption={clampedDay}
             />
         )
     }, [month, year])
@@ -375,8 +379,6 @@ export const PrettyDatePickerModal = ({}: PrettyDatePickerModalProps) => {
     return null
 }
 
-const locales = window.LocalizationManager.m_rgLocalesToUse
-
 function getDayOptions() {
     const dayOptions: SingleDropdownOption[] = []
     for (let i = 1; i <= 31; i++) {
@@ -386,6 +388,7 @@ function getDayOptions() {
 }
 
 function getMonthOptions() {
+    const locales = window.LocalizationManager?.m_rgLocalesToUse
     const monthOptions: SingleDropdownOption[] = []
     for (let i = 1; i <= 12; i++) {
         monthOptions.push({ label: new Date(2000, i - 1).toLocaleDateString(locales, { month: 'long' }), data: i })

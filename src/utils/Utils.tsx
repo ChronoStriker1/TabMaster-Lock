@@ -2,7 +2,7 @@ import { steamStores } from '../steamStores'
 import { RoutePatch, routerHook } from '@decky/api'
 import { sleep } from '@decky/ui'
 import { FilterType, TabFilterSettings, TabSettings, TabSettingsDictionary } from '@types'
-import { GamepadUIAudio, SFXPath } from '@lib'
+import { getGamepadUIAudio, SFXPath } from '@lib'
 import { trans_string as t } from './i18n'
 import { IconType } from 'react-icons'
 import { IoGameController } from 'react-icons/io5'
@@ -22,26 +22,22 @@ export async function waitForCondition(
     delay: number,
     check: () => boolean | Promise<boolean>
 ): Promise<boolean> {
-    const waitImpl = async (): Promise<boolean> => {
-        try {
-            let tries = retries + 1
-            while (tries-- !== 0) {
-                if (await check()) {
-                    return true
-                }
-
-                if (tries > 0) {
-                    await sleep(delay)
-                }
+    try {
+        let tries = retries + 1
+        while (tries-- !== 0) {
+            if (await check()) {
+                return true
             }
-        } catch (error) {
-            console.error(error)
-        }
 
-        return false
+            if (tries > 0) {
+                await sleep(delay)
+            }
+        }
+    } catch (error) {
+        console.error(error)
     }
 
-    return await waitImpl()
+    return false
 }
 
 /**
@@ -64,62 +60,82 @@ export function getNonBigIntUserId(low: number, high: number): number {
     return Number(getSteamIdFromParts(low, high) - 76561197960265728n)
 }
 
-export const defaultTabsSettings: TabSettingsDictionary = {
-    GreatOnDeck: {
-        id: 'GreatOnDeck',
-        title: t('LibraryTab_DeckGames', 'Great On Deck', true),
-        position: 0,
-    },
-    GreatOnMachine: {
-        id: 'GreatOnMachine',
-        title: t('LibraryTab_GreatOnMachine', 'Great On Machine', true),
-        position: 0,
-    },
-    GreatOnFrame: {
-        id: 'GreatOnFrame',
-        title: t('LibraryTab_GreatOnFrame', 'Great On Frame', true),
-        position: 0,
-    },
-    SteamOSCompatible: {
-        id: 'SteamOSCompatible',
-        title: t('LibraryTab_SteamOSCompatibleGames', 'SteamOS Compatible', true),
-        position: 0,
-    },
-    AllGames: {
-        id: 'AllGames',
-        title: t('LibraryTab_AllGames', 'All Games', true),
-        position: 1,
-    },
-    Installed: {
-        id: 'Installed',
-        title: t('LibraryTab_Installed', 'Installed', true),
-        position: 2,
-    },
-    ReadyToPlay: {
-        id: 'ReadyToPlay',
-        title: t('LibraryTab_ReadyToPlay', 'Ready to Play', true),
-        position: 2,
-    },
-    Favorites: {
-        id: 'Favorites',
-        title: t('LibraryTab_Favorites', 'Favorites', true),
-        position: 3,
-    },
-    Collections: {
-        id: 'Collections',
-        title: t('LibraryTab_Collections', 'Collections', true),
-        position: 4,
-    },
-    DesktopApps: {
-        id: 'DesktopApps',
-        title: t('LibraryTab_NonSteam', 'Non-steam', true),
-        position: 5,
-    },
-    Soundtracks: {
-        id: 'Soundtracks',
-        title: t('LibraryTab_Soundtracks', 'Soundtracks', true),
-        position: 6,
-    },
+const DEFAULT_TAB_IDS = new Set([
+    'DeckGames',
+    'GreatOnDeck',
+    'GreatOnMachine',
+    'GreatOnFrame',
+    'SteamOSCompatible',
+    'AllGames',
+    'Installed',
+    'ReadyToPlay',
+    'Favorites',
+    'Collections',
+    'DesktopApps',
+    'Soundtracks',
+])
+
+/**
+ * Returns a fresh localized default tab settings dictionary so callers never mutate shared state.
+ */
+export function getDefaultTabsSettings(): TabSettingsDictionary {
+    return {
+        GreatOnDeck: {
+            id: 'GreatOnDeck',
+            title: t('LibraryTab_DeckGames', 'Great On Deck', true),
+            position: 0,
+        },
+        GreatOnMachine: {
+            id: 'GreatOnMachine',
+            title: t('LibraryTab_GreatOnMachine', 'Great On Machine', true),
+            position: 0,
+        },
+        GreatOnFrame: {
+            id: 'GreatOnFrame',
+            title: t('LibraryTab_GreatOnFrame', 'Great On Frame', true),
+            position: 0,
+        },
+        SteamOSCompatible: {
+            id: 'SteamOSCompatible',
+            title: t('LibraryTab_SteamOSCompatibleGames', 'SteamOS Compatible', true),
+            position: 0,
+        },
+        AllGames: {
+            id: 'AllGames',
+            title: t('LibraryTab_AllGames', 'All Games', true),
+            position: 1,
+        },
+        Installed: {
+            id: 'Installed',
+            title: t('LibraryTab_Installed', 'Installed', true),
+            position: 2,
+        },
+        ReadyToPlay: {
+            id: 'ReadyToPlay',
+            title: t('LibraryTab_ReadyToPlay', 'Ready to Play', true),
+            position: 2,
+        },
+        Favorites: {
+            id: 'Favorites',
+            title: t('LibraryTab_Favorites', 'Favorites', true),
+            position: 3,
+        },
+        Collections: {
+            id: 'Collections',
+            title: t('LibraryTab_Collections', 'Collections', true),
+            position: 4,
+        },
+        DesktopApps: {
+            id: 'DesktopApps',
+            title: t('LibraryTab_NonSteam', 'Non-steam', true),
+            position: 5,
+        },
+        Soundtracks: {
+            id: 'Soundtracks',
+            title: t('LibraryTab_Soundtracks', 'Soundtracks', true),
+            position: 6,
+        },
+    }
 }
 
 /**
@@ -128,14 +144,17 @@ export const defaultTabsSettings: TabSettingsDictionary = {
  * @returns True if there were no issues.
  */
 export function validateTabStructure(tabs: TabSettingsDictionary): boolean {
+    if (!tabs || typeof tabs !== 'object' || Array.isArray(tabs)) return false
     return Object.values(tabs).every((tab: TabSettings) => {
-        if (tab.filters) {
-            if (!Object.keys(tab).includes('filtersMode')) tab.filtersMode = 'and'
+        if (!tab || typeof tab !== 'object') return false
+        if (tab.filters !== undefined) {
+            if (!Array.isArray(tab.filters)) return false
+            if (!('filtersMode' in tab)) tab.filtersMode = 'and'
             return tab.filters.every((filter: TabFilterSettings<FilterType>) => {
-                return (filter as TabFilterSettings<FilterType>).type !== undefined
+                return !!filter && typeof filter === 'object' && filter.type !== undefined
             })
         } else {
-            return tab.id === 'DeckGames' || Object.keys(defaultTabsSettings).includes(tab.id)
+            return DEFAULT_TAB_IDS.has(tab.id)
         }
     })
 }
@@ -169,7 +188,7 @@ export function getAppIconType(entry: any): IconType {
 }
 
 /**
- * Bit defines for inlcudeable categories
+ * Bit defines for includeable categories
  */
 export enum IncludeCategories {
     games = 1,
@@ -207,40 +226,30 @@ export function updateCategoriesToIncludeBitField(
 }
 
 /**
- * Gets on object containing flags of which categories are set based on bit field of categories
+ * Gets an object containing flags of which categories are set based on bit field of categories
  * @param bitField The bit field of categories to include
  * @returns An object of categories to include
  */
 export function getIncludedCategoriesFromBitField(bitField: number) {
-    const includes = {
-        games: false,
-        music: false,
-        software: false,
-        // videos: false,
-        // tools: false,
-        hidden: false,
+    return {
+        games: (bitField & IncludeCategories.games) !== 0,
+        music: (bitField & IncludeCategories.music) !== 0,
+        software: (bitField & IncludeCategories.software) !== 0,
+        hidden: (bitField & IncludeCategories.hidden) !== 0,
     }
-
-    for (const key of Object.keys(IncludeCategories).filter(key => isNaN(Number(key)))) {
-        includes[key as keyof typeof IncludeCategories] =
-            (IncludeCategories[key as keyof typeof IncludeCategories] & bitField) !== 0
-    }
-    return includes
 }
 
 export function debounce(func: Function, wait: number, immediate?: boolean) {
-    let timeout: any | null
-    return function (this: any) {
-        const context = this,
-            args = arguments
-        const later = function () {
+    let timeout: ReturnType<typeof setTimeout> | null = null
+    return function (this: any, ...args: any[]) {
+        const later = () => {
             timeout = null
-            if (!immediate) func.apply(context, args)
+            if (!immediate) func.apply(this, args)
         }
         const callNow = immediate && !timeout
-        clearTimeout(timeout as number)
+        if (timeout !== null) clearTimeout(timeout)
         timeout = setTimeout(later, wait)
-        if (callNow) func.apply(context, args)
+        if (callNow) func.apply(this, args)
     }
 }
 
@@ -250,9 +259,10 @@ export function debounce(func: Function, wait: number, immediate?: boolean) {
  * @param filterTypes The filter types to check are included.
  * @returns Boolean
  */
-export function filtersHaveType(filters: TabFilterSettings<FilterType>[], ...filterTypes: FilterType[]) {
-    if (filters.find(filter => filterTypes.includes(filter.type))) return true
-    for (const filter of filters) {
+export function filtersHaveType(filters: TabFilterSettings<FilterType>[], ...filterTypes: FilterType[]): boolean {
+    for (let i = 0; i < filters.length; i++) {
+        const filter = filters[i]
+        if (filterTypes.includes(filter.type)) return true
         if (filter.type === 'merge') {
             if (filtersHaveType((filter as TabFilterSettings<'merge'>).params.filters, ...filterTypes)) return true
         }
@@ -262,10 +272,12 @@ export function filtersHaveType(filters: TabFilterSettings<FilterType>[], ...fil
 
 /**
  * Plays audio url while respecting whether user has ui sounds enabled/ disabled
- *  @param path Audio url
+ * @param path Audio url
  */
 export function playUISound(path: SFXPath) {
-    if (steamStores.settingsStore?.m_ClientSettings?.enable_ui_sounds) GamepadUIAudio.AudioPlaybackManager.PlayAudioURL(path)
+    if (steamStores.settingsStore?.m_ClientSettings?.enable_ui_sounds) {
+        getGamepadUIAudio()?.AudioPlaybackManager?.PlayAudioURL?.(path)
+    }
 }
 
 /**
@@ -284,13 +296,40 @@ export function getCompactTimestamp() {
 }
 
 /**
+ * Generates an RFC 4122 v4 UUID using Web Crypto when available.
+ */
+export function generateId(): string {
+    if (typeof crypto !== 'undefined') {
+        if (typeof crypto.randomUUID === 'function') {
+            return crypto.randomUUID()
+        }
+        if (typeof crypto.getRandomValues === 'function') {
+            const bytes = new Uint8Array(16)
+            crypto.getRandomValues(bytes)
+            bytes[6] = (bytes[6] & 0x0f) | 0x40
+            bytes[8] = (bytes[8] & 0x3f) | 0x80
+            const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+            return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+        }
+    }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+        const r = (Math.random() * 16) | 0
+        return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16)
+    })
+}
+
+/**
  * Ensures to remove leftover patch instances before continuing to add patch
  */
 export function addPatch(route: string, patch: RoutePatch) {
-    //if you're decky team seeing this, it's necessary for leftover unremoved patches caused by decky spam loading the plugin when installing from store
-    const existingPatches = [...(DeckyPluginLoader.routerHook.routerState._routePatches.get(route) ?? [])].filter(
-        existingPatch => patch.toString() === existingPatch.toString()
-    )
-    existingPatches.forEach(patch => routerHook.removePatch(route, patch as RoutePatch))
+    // Necessary for leftover unremoved patches caused by decky spam loading the plugin when installing from store
+    const routePatches = (typeof DeckyPluginLoader !== 'undefined'
+        ? DeckyPluginLoader?.routerHook?.routerState?._routePatches?.get(route)
+        : undefined)
+    if (routePatches) {
+        const patchSource = patch.toString()
+        const existingPatches = [...routePatches].filter(existingPatch => patchSource === existingPatch.toString())
+        existingPatches.forEach(existing => routerHook.removePatch(route, existing as RoutePatch))
+    }
     return routerHook.addPatch(route, patch)
 }

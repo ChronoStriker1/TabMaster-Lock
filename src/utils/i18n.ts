@@ -1,11 +1,9 @@
-// TODO: imports go here
 import cs from '@localization/cs_CZ.json'
 import da from '@localization/da_DK.json'
 import de from '@localization/de_DE.json'
 import fi from '@localization/fi_FI.json'
 import el from '@localization/el_GR.json'
 import es from '@localization/es_ES.json'
-import es419 from '@localization/ca_ES.json'
 import fr from '@localization/fr_FR.json'
 import it from '@localization/it_IT.json'
 import ja from '@localization/ja_JP.json'
@@ -23,7 +21,6 @@ import zh from '@localization/zh_CN.json'
 import zhTw from '@localization/zh_TW.json'
 import no from '@localization/no_NO.json'
 import hu from '@localization/hu_HU.json'
-import th from '@localization/tr_TR.json'
 import vn from '@localization/vi_VN.json'
 
 const simplifiedChinese = {
@@ -71,7 +68,7 @@ export const LANGS: Record<string, LanguageConfig> = {
     },
     'es-419': {
         name: 'Español-Latinoamérica',
-        strings: es419,
+        strings: es,
         credit: [],
     },
     fr: {
@@ -158,7 +155,7 @@ export const LANGS: Record<string, LanguageConfig> = {
     },
     th: {
         name: 'ไทย',
-        strings: th,
+        strings: {},
         credit: [],
     },
     // bg: {
@@ -187,9 +184,12 @@ let cachedLang: string | undefined
 const getCurrentLanguage = (): string => {
     if (cachedLang) return cachedLang
 
-    const lang = window.LocalizationManager.m_rgLocalesToUse[0]
-    cachedLang = lang
-    return lang
+    const lang = window.LocalizationManager?.m_rgLocalesToUse?.[0]
+    if (lang) {
+        cachedLang = lang
+        return lang
+    }
+    return 'en'
 }
 
 export const getCredits = (lang?: string) => {
@@ -220,14 +220,14 @@ export const getLanguageName = (lang?: string): string => {
  * t('Button_Back', 'Back', true);
  */
 export const trans_string = (key: string, originalString: string, steamToken = false): string => {
-    const lang = getCurrentLanguage()
     if (steamToken) {
         return (
-            window.LocalizationManager.m_mapTokens.get(key) ??
-            window.LocalizationManager.m_mapFallbackTokens.get(key) ??
+            window.LocalizationManager?.m_mapTokens?.get(key) ??
+            window.LocalizationManager?.m_mapFallbackTokens?.get(key) ??
             originalString
         )
     }
+    const lang = getCurrentLanguage()
     if (lang === 'en') return originalString
 
     return LANGS[lang]?.strings?.[key] ?? originalString

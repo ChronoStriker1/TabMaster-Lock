@@ -1,15 +1,7 @@
 import { Fragment } from 'react'
-import MarkDownIt from 'markdown-it'
 import { Focusable, gamepadDialogClasses, ModalPosition, ScrollPanelGroup } from '@decky/ui'
 
-const mdIt = new MarkDownIt({
-    html: true,
-})
-
-export const DocPage = ({ content }: { content: string }) => {
-    return (
-        <>
-            <style>{`
+const docsStyles = `
         .tab-master-docs table {
           border: 1px solid;
           border-collapse: collapse;
@@ -46,7 +38,12 @@ export const DocPage = ({ content }: { content: string }) => {
           padding: 2px 4px;
           border-radius: 4px;
         }
-      `}</style>
+      `
+
+export const DocPage = ({ content }: { content: string }) => {
+    return (
+        <>
+            <style>{docsStyles}</style>
             <div className='tab-master-docs'>
                 <ModalPosition>
                     <Focusable style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
@@ -57,7 +54,7 @@ export const DocPage = ({ content }: { content: string }) => {
                             scrollPaddingTop={32}
                         >
                             <Focusable onActivate={() => {}} noFocusRing={true}>
-                                <div dangerouslySetInnerHTML={{ __html: mdIt.render(content) }} />
+                                <div dangerouslySetInnerHTML={{ __html: content }} />
                             </Focusable>
                         </ScrollPanelGroup>
                     </Focusable>

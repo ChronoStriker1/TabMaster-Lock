@@ -7,7 +7,7 @@ type AppGridSection = {
     children: unknown[]
 }
 
-let FlatTabAppGridDef: TabAppGridComponent | undefined
+const flatTabAppGrids = new WeakMap<TabAppGridComponent, TabAppGridComponent>()
 const flatComponents = new WeakMap<any, any>()
 const ownComponents = new WeakSet<any>()
 
@@ -17,8 +17,9 @@ const ownComponents = new WeakSet<any>()
  * @returns The flat tab app grid component.
  */
 export function getFlatTabAppGrid(TabAppGrid: TabAppGridComponent): TabAppGridComponent {
-    if (!FlatTabAppGridDef) {
-        FlatTabAppGridDef = function FlatTabAppGrid(props) {
+    let flatGrid = flatTabAppGrids.get(TabAppGrid)
+    if (!flatGrid) {
+        flatGrid = function FlatTabAppGrid(props) {
             const ret = TabAppGrid(props)
 
             //* the tab grid renders the component that splits the apps into groups for the current sort
@@ -27,9 +28,10 @@ export function getFlatTabAppGrid(TabAppGrid: TabAppGridComponent): TabAppGridCo
 
             return ret
         }
+        flatTabAppGrids.set(TabAppGrid, flatGrid)
     }
 
-    return FlatTabAppGridDef
+    return flatGrid
 }
 
 /**

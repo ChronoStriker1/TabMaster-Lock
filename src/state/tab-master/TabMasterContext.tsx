@@ -1,4 +1,4 @@
-import { createContext, ReactNode, useContext, useEffect, useState } from 'react'
+import { createContext, ReactNode, useContext, useEffect, useMemo, useState } from 'react'
 import { TabMasterManager } from './TabMasterManager'
 import { TabContainer, FriendEntry, TagResponse } from '@types'
 
@@ -22,10 +22,10 @@ interface PublicTabMasterContext extends PublicTabMasterManager {
 }
 
 export const TabMasterContextProvider = ({ children, tabMasterManager }: ProviderProps) => {
-    const [publicState, setPublicState] = useState<PublicTabMasterManager>({
+    const [publicState, setPublicState] = useState<PublicTabMasterManager>(() => ({
         ...tabMasterManager.getTabs(),
         ...tabMasterManager.getFriendsAndTags(),
-    })
+    }))
 
     useEffect(() => {
         function onUpdate() {
@@ -37,16 +37,15 @@ export const TabMasterContextProvider = ({ children, tabMasterManager }: Provide
         return () => {
             tabMasterManager.eventBus.removeEventListener('stateUpdate', onUpdate)
         }
-    }, [])
+    }, [tabMasterManager])
 
-    return (
-        <TabMasterContext.Provider
-            value={{
-                ...publicState,
-                tabMasterManager,
-            }}
-        >
-            {children}
-        </TabMasterContext.Provider>
+    const contextValue = useMemo<PublicTabMasterContext>(
+        () => ({
+            ...publicState,
+            tabMasterManager,
+        }),
+        [publicState, tabMasterManager]
     )
+
+    return <TabMasterContext.Provider value={contextValue}>{children}</TabMasterContext.Provider>
 }

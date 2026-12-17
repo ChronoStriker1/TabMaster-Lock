@@ -1,11 +1,49 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path, { join, resolve } from 'node:path'
 import { defineConfig, Plugin } from 'vite'
-import { nodePolyfills } from 'vite-plugin-node-polyfills'
 import pluginExternal from 'vite-plugin-external'
 import codegen from 'vite-plugin-codegen'
 
 const minified = true
+const sourcemap = process.env.SOURCEMAP === 'true'
+const i18nDir = resolve(import.meta.dirname, 'src/i18n')
+
+/**
+ * Strips untranslated keys (identical to English strings.json) from bundled locale JSON files.
+ * Keeps Crowdin source files untouched on disk while eliminating ~470 KB of duplicate English text.
+ */
+function stripUntranslatedLocales(): Plugin {
+    let englishStrings: Record<string, string> | undefined
+
+    return {
+        name: 'strip-untranslated-locales',
+        enforce: 'pre',
+        load(id) {
+            const cleanId = id.split('?', 1)[0]
+            if (!cleanId.endsWith('.json')) return null
+
+            const resolvedId = resolve(cleanId)
+            if (path.dirname(resolvedId) !== i18nDir || path.basename(resolvedId) === 'strings.json') {
+                return null
+            }
+
+            if (!englishStrings) {
+                englishStrings = JSON.parse(readFileSync(join(i18nDir, 'strings.json'), 'utf-8'))
+            }
+
+            const localeStrings: Record<string, string> = JSON.parse(readFileSync(resolvedId, 'utf-8'))
+            const translated: Record<string, string> = {}
+
+            for (const [key, value] of Object.entries(localeStrings)) {
+                if (value !== englishStrings![key]) {
+                    translated[key] = value
+                }
+            }
+
+            return JSON.stringify(translated)
+        },
+    }
+}
 
 function extractStrings(): Plugin {
     return {
@@ -59,8 +97,11 @@ function extractStrings(): Plugin {
 const manifest = JSON.parse(readFileSync(join('.', 'plugin.json'), 'utf-8'))
 
 export default defineConfig({
+    define: {
+        'process.env.NODE_ENV': JSON.stringify('production'),
+    },
     plugins: [
-        nodePolyfills(),
+        stripUntranslatedLocales(),
         codegen(),
         pluginExternal({
             externals: {
@@ -83,24 +124,19 @@ export default defineConfig({
             // the proper extensions will be added
             fileName: 'index',
         },
-        sourcemap: true,
+        sourcemap,
         rolldownOptions: {
             context: 'window',
             external: ['react', 'react-dom', '@decky/ui'],
             output: {
                 dir: 'dist',
                 format: 'esm',
+                minify: minified,
+                comments: false,
                 sourcemapPathTransform: relativeSourcePath =>
                     relativeSourcePath.replace(/^\.\.\//, `decky://decky/plugin/${encodeURIComponent(manifest.name)}/`),
                 exports: 'default',
             },
-            // treeshake: {
-            //   // Assume all external modules have imports with side effects (the default) while allowing decky libraries to treeshake
-            //   pureExternalImports: {
-            //     pure: ['@decky/ui', '@decky/api'],
-            //   },
-            //   preset: 'smallest',
-            // }
         },
     },
     resolve: {

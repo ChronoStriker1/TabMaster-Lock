@@ -125,6 +125,60 @@ class TabLockTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.act("unknown")
 
+    async def test_lock_settings_require_pin_persist_and_reject_corrupt_values(self):
+        await self.act("protect")
+        await self.act("unlock")
+        self.assertEqual(self.locks.status("account-a")["unlocked"], ["private"])
+
+        desired = {
+            "hideLockedTabs": True,
+            "hideProtectedGames": True,
+            "lockOnGameLaunch": True,
+            "lockOnGameExit": True,
+            "autoLockMinutes": 15,
+            "parentalMode": True,
+        }
+        wrong = await self.locks.authenticate("account-a", "settings", "", self.other, None, desired)
+        self.assertFalse(wrong["ok"])
+        self.assertFalse(self.locks.status("account-a")["settings"]["hideLockedTabs"])
+
+        ok = await self.locks.authenticate("account-a", "settings", "", self.pin, None, desired)
+        self.assertTrue(ok["ok"])
+        self.assertEqual(ok["status"]["settings"], desired)
+        # Enabling stealth mode immediately relocks unlocked tabs
+        self.assertEqual(ok["status"]["unlocked"], [])
+        self.assertTrue(ok["status"]["parentalUnlocked"])
+
+        restarted = backend.TabLocks(self.temp.name)
+        restarted.activate("account-a")
+        self.assertEqual(restarted.status("account-a")["settings"], desired)
+        self.assertFalse(restarted.status("account-a")["parentalUnlocked"])
+
+        # Corrupt autoLockMinutes in store must fail closed
+        with open(self.locks.path, "r", encoding="utf-8") as src:
+            raw = json.load(src)
+        raw["account-a"]["settings"]["autoLockMinutes"] = 999
+        with open(self.locks.path, "w", encoding="utf-8") as dst:
+            json.dump(raw, dst)
+        with self.assertRaises(ValueError):
+            backend.TabLocks(self.temp.name)
+
+    async def test_parental_unlock_and_clear_pin(self):
+        await self.act("protect")
+        self.assertFalse((await self.locks.authenticate("account-a", "parental", "", self.other))["ok"])
+        res = await self.locks.authenticate("account-a", "parental", "", self.pin)
+        self.assertTrue(res["ok"])
+        self.assertTrue(res["status"]["parentalUnlocked"])
+
+        self.locks.lock()
+        self.assertFalse(self.locks.status("account-a")["parentalUnlocked"])
+
+        self.assertFalse((await self.locks.authenticate("account-a", "clear", "", self.other))["ok"])
+        cleared = await self.locks.authenticate("account-a", "clear", "", self.pin)
+        self.assertTrue(cleared["ok"])
+        self.assertFalse(cleared["status"]["configured"])
+        self.assertEqual(cleared["status"]["protected"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -11,10 +11,11 @@ import {
     quickAccessControlsClasses,
     showModal,
 } from '@decky/ui'
-import { useState, useEffect, Fragment } from 'react'
-import { FilterDefaultParams, isValidParams } from '../filters/Filters'
+import { useState, useEffect, useMemo, Fragment } from 'react'
+import { Filter, FilterDefaultParams, isValidParams } from '../filters/Filters'
 import { PythonInterop } from '@lib'
-import { TabMasterContextProvider, TabMasterManager, CustomTabContainer } from '@state'
+import { SettingsManager, TabMasterContextProvider, TabMasterManager, CustomTabContainer } from '@state'
+import { steamStores } from '../../steamStores'
 import { ModalStyles } from '../styles/ModalStyles'
 import { FiltersPanel } from '../filters/FiltersPanel'
 import {
@@ -81,6 +82,27 @@ export const EditTabModal = ({
 
     const cantSaveTitle = t('TITLE_CANT_SAVE_TAB', 'Cannot Save Tab')
     const saveLabel = t('LABEL_SAVE_TAB', 'Save')
+
+    const matchingAppCount = useMemo(() => {
+        if (topLevelFilters.length === 0 || !canAddFilter) return null
+        const { hidden, games, music, software } = getIncludedCategoriesFromBitField(catsToInclude)
+        const visibility = hidden ? 'allApps' : 'visibleApps'
+        const appTypeMap = steamStores.collectionStore?.appTypeCollectionMap
+        if (!appTypeMap) return null
+        const matches = Filter.compileGroup(topLevelFilters, topLevelLogicMode, SettingsManager.getTagOverrides())
+        let count = 0
+        const checkList = (colKey: 'type-games' | 'type-music' | 'type-software') => {
+            const apps = appTypeMap.get(colKey)?.[visibility]
+            if (!apps) return
+            for (let i = 0; i < apps.length; i++) {
+                if (matches(apps[i])) count++
+            }
+        }
+        if (games) checkList('type-games')
+        if (music) checkList('type-music')
+        if (software) checkList('type-software')
+        return count
+    }, [topLevelFilters, topLevelLogicMode, catsToInclude, canAddFilter])
     const nameInputElement = (
         <TextField
             value={name}
@@ -106,7 +128,7 @@ export const EditTabModal = ({
     }
 
     useEffect(() => {
-        inputComponentInstance.Focus()
+        inputComponentInstance?.Focus?.()
         setPatchInput(false)
     }, [])
 
@@ -167,7 +189,7 @@ export const EditTabModal = ({
                     onCancel={closeModal}
                     onEscKeypress={closeModal}
                     strTitle={
-                        tabTitle
+                        tabId && tabTitle
                             ? `${t('TITLE_MODIFYING_TAB', 'Modifying')}: ${tabTitle}`
                             : t('TITLE_CREATE_TAB', 'Create New Tab')
                     }
@@ -238,7 +260,8 @@ export const EditTabModal = ({
                             groupLogicMode={topLevelLogicMode}
                             setGroupLogicMode={setTopLevelLogicMode}
                             canAddFilter={canAddFilter}
-                            collapseFilters={!!tabTitle}
+                            collapseFilters={!!(tabId && tabTitle)}
+                            matchingAppCount={matchingAppCount}
                         />
                     </Focusable>
                 </ConfirmModal>
@@ -385,7 +408,11 @@ export function showModalNewTab(tabMasterManager: TabMasterManager) {
  * @param tabContainer CustomTabContainer to duplicate.
  * @param tabMasterManager TabMasterManager instance.
  */
-export function showModalDuplicateTab(tabContainer: CustomTabContainer, tabMasterManager: TabMasterManager) {
+export function showModalDuplicateTab(
+    tabContainer: CustomTabContainer,
+    tabMasterManager: TabMasterManager,
+    initialTitle?: string
+) {
     showModal(
         <EditTabModal
             onConfirm={(_: any, tabSettings: EditableTabSettings) => {
@@ -402,6 +429,7 @@ export function showModalDuplicateTab(tabContainer: CustomTabContainer, tabMaste
                     tabSettings.flattenGroups
                 )
             }}
+            tabTitle={initialTitle}
             tabMasterManager={tabMasterManager}
             tabFilters={structuredClone(tabContainer.filters)}
             filtersMode={tabContainer.filtersMode}

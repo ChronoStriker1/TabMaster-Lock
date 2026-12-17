@@ -5,6 +5,7 @@ import { call, openFilePicker, toaster } from '@decky/api'
 import {
     UsersDict,
     TabSettingsDictionary,
+    TabSettings,
     TagResponse,
     FriendEntry,
     FileSelectionType,
@@ -126,11 +127,43 @@ export class PythonInterop {
     }
 
     /**
+     * Exports a single custom tab definition to a JSON file in the given directory.
+     */
+    static async exportTab(destDir: string, tab: TabSettings): Promise<boolean | Error> {
+        const safeName = (tab.title || 'tab').replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'tab'
+        try {
+            return await call<[dest_path: string, tab_data: TabSettings], boolean>(
+                'export_tab_json',
+                `${destDir}/tab_${safeName}_${getCompactTimestamp()}.json`,
+                tab
+            )
+        } catch (e: any) {
+            return e
+        }
+    }
+
+    /**
+     * Imports and validates a single custom tab JSON file.
+     */
+    static async importTab(srcPath: string): Promise<TabSettings | null | Error> {
+        try {
+            const tab = await call<[source_path: string], TabSettings | null>('import_tab_json', srcPath)
+            if (!tab || !validateTabStructure({ [tab.id || 'imported']: tab })) return null
+            return tab
+        } catch (e: any) {
+            return e
+        }
+    }
+
+    /**
      * Logs a message to the plugin's log file and the frontend console.
      * @param message The message to log.
      */
     static async log(message: String): Promise<void> {
-        await call<[message: string, level: number], boolean>('log_message', `[front-end]: ${message}`, 0)
+        if (PythonInterop.isDismounted) return
+        try {
+            await call<[message: string, level: number], boolean>('log_message', `[front-end]: ${message}`, 0)
+        } catch {}
     }
 
     /**
@@ -138,7 +171,10 @@ export class PythonInterop {
      * @param message The message to log.
      */
     static async warn(message: string): Promise<void> {
-        await call<[message: string, level: number], boolean>('log_message', `[front-end]: ${message}`, 1)
+        if (PythonInterop.isDismounted) return
+        try {
+            await call<[message: string, level: number], boolean>('log_message', `[front-end]: ${message}`, 1)
+        } catch {}
     }
 
     /**
@@ -146,7 +182,10 @@ export class PythonInterop {
      * @param message The message to log.
      */
     static async error(message: string): Promise<void> {
-        await call<[message: string, level: number], boolean>('log_message', `[front-end]: ${message}`, 2)
+        if (PythonInterop.isDismounted) return
+        try {
+            await call<[message: string, level: number], boolean>('log_message', `[front-end]: ${message}`, 2)
+        } catch {}
     }
 
     /**

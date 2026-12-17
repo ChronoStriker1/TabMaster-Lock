@@ -7,12 +7,16 @@ import { SteamAppOverview } from '../types/steam-client'
  * @returns The Steam App Overviews.
  */
 export const getAllOverviewsFromTypes = (types: ('games' | 'music' | 'software')[]) => {
-    let appsList: SteamAppOverview[] = []
+    const appsList: SteamAppOverview[] = []
+    const appTypeMap = steamStores.collectionStore.appTypeCollectionMap
 
-    for (const type of types) {
-        appsList = appsList.concat(
-            steamStores.collectionStore.appTypeCollectionMap.get(`type-${type as 'games' | 'music' | 'software'}`)!.allApps
-        )
+    for (let i = 0; i < types.length; i++) {
+        const apps = appTypeMap.get(`type-${types[i]}`)?.allApps
+        if (apps?.length) {
+            for (let j = 0; j < apps.length; j++) {
+                appsList.push(apps[j])
+            }
+        }
     }
 
     return appsList

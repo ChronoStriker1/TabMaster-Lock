@@ -10,7 +10,7 @@ import {
 import { LocalCollection, SteamAppOverview } from '@types'
 import { getAppIconType, playUISound, trans_string as t } from '@utils'
 import { SettingsManager } from '@state'
-import { useState, Fragment, CSSProperties } from 'react'
+import { useState, useMemo, Fragment, CSSProperties } from 'react'
 import { BiSolidDownArrow } from 'react-icons/bi'
 import { FaPen } from 'react-icons/fa6'
 import { GuardedDeleteButton } from '../../utils/GuardedDeleteButton'
@@ -58,11 +58,12 @@ export const LocalCollectionEntry = ({ id, localCollection, appsList, appsMap }:
     const [isOpen, setIsOpen] = useState(false)
     const { name, apps } = localCollection
 
-    const dropdownOptions: SingleDropdownOption[] = appsList
-        .filter(app => !apps.includes(app.appid))
-        .map(app => {
-            return { label: app.display_name, data: { appid: app.appid, appType: app.app_type } }
-        })
+    const dropdownOptions: SingleDropdownOption[] = useMemo(() => {
+        const appSet = new Set(apps)
+        return appsList
+            .filter(app => !appSet.has(app.appid))
+            .map(app => ({ label: app.display_name, data: { appid: app.appid, appType: app.app_type } }))
+    }, [appsList, apps])
 
     return (
         <div className='local-collection-entry'>

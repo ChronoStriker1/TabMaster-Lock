@@ -1,5 +1,3 @@
-const locales = window.LocalizationManager.m_rgLocalesToUse
-
 export function dateToLabel(year: number, month?: number, day?: number, formatOptions?: Intl.DateTimeFormatOptions) {
     const defaultOptions: Intl.DateTimeFormatOptions = {
         year: 'numeric',
@@ -59,6 +57,7 @@ export function dateToLabel(year: number, month?: number, day?: number, formatOp
         delete _options.weekday
     }
 
+    const locales = window.LocalizationManager?.m_rgLocalesToUse
     const date = new Date(year, (month ?? 1) - 1, day ?? 1).toLocaleDateString(locales, _options)
     return date
 }

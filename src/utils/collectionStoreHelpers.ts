@@ -1,31 +1,42 @@
 import { steamStores } from '../steamStores'
-import { SteamAppOverview } from '@types'
+import { SteamAppOverview, SteamCollection } from '@types'
 
 /**
- * Renames the collection associated with a tab
- * @param oldName The old tab name.
- * @param newName The new tab name.
+ * Creates a non-mutating SteamCollection view that excludes a set of app IDs (e.g. games in locked tabs).
  */
-export const updateTabCollectionName = async (oldName: string, newName: string) => {
-    const oldCollectionName = `${oldName} (TabMaster)`
-    const newCollectionName = `${newName} (TabMaster)`
-    let tabCollection = steamStores.collectionStore.GetUserCollectionsByName(oldCollectionName)?.[0]
-
-    if (!tabCollection) {
-        return
+export function createFilteredCollectionView(
+    collection: SteamCollection,
+    excludedAppIds: ReadonlySet<number>
+): SteamCollection {
+    const allApps = (collection.allApps ?? []).filter(app => !excludedAppIds.has(app.appid))
+    const visibleApps = (collection.visibleApps ?? allApps).filter(app => !excludedAppIds.has(app.appid))
+    const apps = new Map<number, SteamAppOverview>()
+    for (let i = 0; i < allApps.length; i++) {
+        apps.set(allApps[i].appid, allApps[i])
     }
-
-    tabCollection.displayName = newCollectionName
-    await tabCollection.Save()
-
-    return
+    return {
+        ...collection,
+        allApps,
+        visibleApps,
+        apps,
+        GetAppCountWithToolsFilter: appFilter => {
+            if (appFilter && appFilter.Matches) {
+                let count = 0
+                for (let i = 0; i < visibleApps.length; i++) {
+                    if (appFilter.Matches(visibleApps[i])) count++
+                }
+                return count
+            }
+            return visibleApps.length
+        },
+    }
 }
 
 /**
  * Updates the collection tied to the provided tab.
  * @param oldTabName The old tab name.
  * @param tabName The name of the tab this collection is tied to.
- * @param appids The appids the collection should have
+ * @param appOverviews The apps the collection should have, or null to delete it.
  */
 export const updateTabCollection = async (
     oldTabName: string,
@@ -40,36 +51,52 @@ export const updateTabCollection = async (
         if (tabCollection) {
             await tabCollection.Delete()
         }
-
         return
     }
 
+    let dirty = false
+
     if (tabCollection && oldTabName !== tabName) {
         tabCollection.displayName = collectionName
+        dirty = true
     }
 
     if (!tabCollection) {
         tabCollection = steamStores.collectionStore.NewUnsavedCollection(collectionName, undefined, appOverviews)
         await tabCollection.Save()
-
         return
     }
 
     const collectionApps = tabCollection.apps
-    const collectionAppids = collectionApps.values().toArray()
-    const appsList = appOverviews.map(overview => overview.appid)
+    const targetAppIds = new Set<number>()
+    const appsToAdd: SteamAppOverview[] = []
 
-    const appsToRemove = collectionAppids.filter(app => !appsList.includes(app.appid))
+    for (let i = 0; i < appOverviews.length; i++) {
+        const overview = appOverviews[i]
+        targetAppIds.add(overview.appid)
+        if (!collectionApps.has(overview.appid)) {
+            appsToAdd.push(overview)
+        }
+    }
+
+    const appsToRemove: SteamAppOverview[] = []
+    collectionApps.forEach(app => {
+        if (!targetAppIds.has(app.appid)) {
+            appsToRemove.push(app)
+        }
+    })
+
     if (appsToRemove.length > 0) {
         tabCollection.RemoveApps(appsToRemove)
+        dirty = true
     }
 
-    const appsToAdd = appOverviews.filter(app => !collectionApps.has(app.appid))
     if (appsToAdd.length > 0) {
         tabCollection.AddApps(appsToAdd)
+        dirty = true
     }
 
-    await tabCollection.Save()
-
-    return
+    if (dirty) {
+        await tabCollection.Save()
+    }
 }

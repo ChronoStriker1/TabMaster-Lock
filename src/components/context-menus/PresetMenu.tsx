@@ -100,6 +100,17 @@ export const PresetMenuItems = ({ tabMasterManager, isMicroSDeckInstalled }: Pre
                                 ))}
                             </MenuGroup>
                         )
+                    case 'never played': {
+                        const tabName = t('LABEL_NEVER_PLAYED', 'Never Played')
+                        return (
+                            <MenuItem
+                                onClick={() => tabMasterManager.createPresetTab(presetName, tabName)}
+                                {...getActionDescription(tabName)}
+                            >
+                                {tabName}
+                            </MenuItem>
+                        )
+                    }
                     case 'deck compatibility':
                         return (
                             <MenuGroup label={t('LABEL_DECK_COMPATIBILITY', 'Deck Compatibility')}>

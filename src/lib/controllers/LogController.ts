@@ -80,7 +80,6 @@ export class LogController {
     static raiseError = debounce(
         (...args: any[]) => {
             const msg = args.join(' ')
-            PythonInterop.error(msg)
             LogController.error(...args)
             if (!LogController.errorCounts[msg]) LogController.errorCounts[msg] = 0
             if (LogController.errorCounts[msg] <= errorToastLimit) PythonInterop.toast('TAB MASTER ERROR', msg)

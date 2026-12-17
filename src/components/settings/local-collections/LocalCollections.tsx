@@ -1,7 +1,7 @@
 import { ButtonItem, Field } from '@decky/ui'
 import { useSettingsContext } from '@state'
 import { getAllOverviewsFromTypes, trans_string as t } from '@utils'
-import { Fragment } from 'react'
+import { Fragment, useMemo } from 'react'
 import { showCreateLocalCollectionModal } from '../../modals/LocalCollectionModals'
 import { LocalCollectionEntry } from './LocalCollectionEntry'
 import { LocalCollectionStyles } from '../../styles/LocalCollectionStyles'
@@ -9,8 +9,10 @@ import { LocalCollectionStyles } from '../../styles/LocalCollectionStyles'
 export const LocalCollections = () => {
     const { localCollections } = useSettingsContext()
 
-    const appsList = getAllOverviewsFromTypes(['games', 'music', 'software'])
-    const appsMap = Object.fromEntries(appsList.map(entry => [entry.appid, entry]))
+    const { appsList, appsMap } = useMemo(() => {
+        const list = getAllOverviewsFromTypes(['games', 'music', 'software'])
+        return { appsList: list, appsMap: Object.fromEntries(list.map(entry => [entry.appid, entry])) }
+    }, [])
 
     return (
         <>

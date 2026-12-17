@@ -9,13 +9,13 @@ import {
 } from '@decky/ui'
 import { useState } from 'react'
 
-import { FaBookmark, FaArrowUpFromBracket, FaArrowRightToBracket, FaFolderPlus, FaSlideshare } from 'react-icons/fa6'
+import { FaBookmark, FaArrowUpFromBracket, FaArrowRightToBracket, FaFolderPlus, FaSlideshare, FaFileImport } from 'react-icons/fa6'
 import { PiListPlusBold } from 'react-icons/pi'
 
 import { useTabMasterContext, CustomTabContainer, TabMasterManager } from '@state'
 
 import { QamStyles } from '../styles/QamStyles'
-import { showModalNewTab } from '../modals/EditTabModal'
+import { showModalDuplicateTab, showModalNewTab } from '../modals/EditTabModal'
 import { PresetMenu } from '../context-menus/PresetMenu'
 import { MicroSDeckInstallState, MicroSDeckInterop, microSDeckLibVersion, PythonInterop, LogController } from '@lib'
 import { MicroSDeckNotice } from './MicroSDeckNotice'
@@ -25,7 +25,8 @@ import { InvalidSettingsNotice } from './InvalidSettingsNotice'
 import { TabsPanelSection } from './TabsPanelSection'
 import { ErrorNotice } from './ErrorNotice'
 import { showModalSharedTabs } from '../modals/SharedTabsModal'
-import { trans_string as t } from '@utils'
+import { requireParentalUnlock, useTabLocks } from '../locks/PinScreen'
+import { generateId, trans_string as t } from '@utils'
 import { FaCog } from 'react-icons/fa'
 
 export type TabIdEntryType = {
@@ -58,11 +59,39 @@ export const QuickAccessContent = ({}) => {
     const [microSDeckNoticeHidden, setMicroSDeckNoticeHidden] = useState(MicroSDeckInterop.noticeHidden)
     const [showError, setShowError] = useState(LogController.errorFlag)
     const { visibleTabsList, tabMasterManager } = useTabMasterContext()
+    const locks = useTabLocks(tabMasterManager.locks)
     const [showResetTabs, setShowResetTabs] = useState(tabMasterManager.invalidSettingsLoaded.isTrue)
 
     const microSDeckInstallState = MicroSDeckInterop.getInstallState()
     const isMicroSDeckInstalled = microSDeckInstallState === MicroSDeckInstallState.VERSION_COMPATIBLE
     const hasSdTabs = !!visibleTabsList.find(tabContainer => (tabContainer as CustomTabContainer).dependsOnMicroSDeck)
+
+    const handleImportTab = async () => {
+        const path = await PythonInterop.openJSONFile()
+        if (path instanceof Error) {
+            LogController.raiseError('TabMaster encountered a problem opening the filepicker.', path.message)
+            return
+        }
+        const imported = await PythonInterop.importTab(path)
+        if (imported instanceof Error || !imported || !imported.filters) {
+            PythonInterop.toast('Import Failed', 'Selected file is not a valid exported TabMaster tab.')
+            return
+        }
+        const previewContainer = new CustomTabContainer(
+            generateId(),
+            imported.title,
+            -1,
+            imported.filters,
+            imported.filtersMode ?? 'and',
+            imported.categoriesToInclude ?? 1,
+            imported.autoHide ?? false,
+            imported.visibleToOthers ?? false,
+            imported.displayAsCollection ?? false,
+            imported.sortByOverride ?? -1,
+            imported.flattenGroups ?? false
+        )
+        showModalDuplicateTab(previewContainer, tabMasterManager, imported.title)
+    }
 
     const handleRestorePrompt = async () => {
         const path = await PythonInterop.openJSONFile()
@@ -71,9 +100,12 @@ export const QuickAccessContent = ({}) => {
             return
         }
 
-        await PythonInterop.restoreSettings(path)
-
-        showRestartConfirm()
+        const ok = await PythonInterop.restoreSettings(path)
+        if (ok === true) {
+            showRestartConfirm()
+        } else {
+            PythonInterop.toast('Restore Failed', 'Selected file is not a valid TabMaster settings backup.')
+        }
     }
 
     const handleBackupPrompt = async () => {
@@ -152,28 +184,28 @@ export const QuickAccessContent = ({}) => {
                                     disabled={!tabMasterManager.hasSettingsLoaded}
                                     style={{
                                         height: '40px',
-                                        width: '42px',
+                                        width: '38px',
                                         minWidth: 0,
-                                        padding: '10px 12px',
+                                        padding: '10px',
                                         marginLeft: 'auto',
                                         display: 'flex',
                                         justifyContent: 'center',
                                         alignItems: 'center',
                                     }}
-                                    onClick={() => showModalNewTab(tabMasterManager)}
+                                    onClick={() => requireParentalUnlock(locks, () => showModalNewTab(tabMasterManager))}
                                     onOKActionDescription={t('LABEL_ADD_TAB', 'Add Tab')}
                                 >
                                     <FaFolderPlus size='1em' />
                                 </DialogButton>
                             </Focusable>
-                            <Focusable className='add-tab-btn' style={{ marginLeft: '10px' }}>
+                            <Focusable className='add-tab-btn' style={{ marginLeft: '6px' }}>
                                 <DialogButton
                                     disabled={!tabMasterManager.hasSettingsLoaded}
                                     style={{
                                         height: '40px',
-                                        width: '42px',
+                                        width: '38px',
                                         minWidth: 0,
-                                        padding: '10px 12px',
+                                        padding: '10px',
                                         marginLeft: 'auto',
                                         display: 'flex',
                                         justifyContent: 'center',
@@ -181,63 +213,86 @@ export const QuickAccessContent = ({}) => {
                                     }}
                                     onOKActionDescription={t('LABEL_ADD_QUICK_TAB', 'Add Quick Tab')}
                                     onClick={() =>
-                                        showContextMenu(
-                                            <PresetMenu
-                                                tabMasterManager={tabMasterManager}
-                                                isMicroSDeckInstalled={isMicroSDeckInstalled}
-                                            />
+                                        requireParentalUnlock(locks, () =>
+                                            showContextMenu(
+                                                <PresetMenu
+                                                    tabMasterManager={tabMasterManager}
+                                                    isMicroSDeckInstalled={isMicroSDeckInstalled}
+                                                />
+                                            )
                                         )
                                     }
                                 >
-                                    <PiListPlusBold size='1.4em' />
+                                    <PiListPlusBold size='1.3em' />
                                 </DialogButton>
                             </Focusable>
-                            <Focusable className='add-tab-btn' style={{ marginLeft: '10px' }}>
+                            <Focusable className='add-tab-btn' style={{ marginLeft: '6px' }}>
                                 <DialogButton
                                     disabled={!tabMasterManager.hasSettingsLoaded}
                                     style={{
                                         height: '40px',
-                                        width: '42px',
+                                        width: '38px',
                                         minWidth: 0,
-                                        padding: '10px 12px',
+                                        padding: '10px',
                                         marginLeft: 'auto',
                                         display: 'flex',
                                         justifyContent: 'center',
                                         alignItems: 'center',
                                     }}
                                     onOKActionDescription={t('LABEL_VIEW_SHARED_TABS', 'View Shared Tabs')}
-                                    onClick={() => showModalSharedTabs(tabMasterManager)}
+                                    onClick={() =>
+                                        requireParentalUnlock(locks, () => showModalSharedTabs(tabMasterManager))
+                                    }
                                 >
-                                    <FaSlideshare size='1.4em' />
+                                    <FaSlideshare size='1.3em' />
                                 </DialogButton>
                             </Focusable>
-                            <Focusable className='add-tab-btn' style={{ marginLeft: '10px' }}>
+                            <Focusable className='add-tab-btn' style={{ marginLeft: '6px' }}>
                                 <DialogButton
                                     disabled={!tabMasterManager.hasSettingsLoaded}
                                     style={{
                                         height: '40px',
-                                        width: '42px',
+                                        width: '38px',
                                         minWidth: 0,
-                                        padding: '10px 12px',
+                                        padding: '10px',
+                                        marginLeft: 'auto',
+                                        display: 'flex',
+                                        justifyContent: 'center',
+                                        alignItems: 'center',
+                                    }}
+                                    onOKActionDescription='Import Tab'
+                                    onClick={() => requireParentalUnlock(locks, () => void handleImportTab())}
+                                >
+                                    <FaFileImport size='1em' />
+                                </DialogButton>
+                            </Focusable>
+                            <Focusable className='add-tab-btn' style={{ marginLeft: '6px' }}>
+                                <DialogButton
+                                    disabled={!tabMasterManager.hasSettingsLoaded}
+                                    style={{
+                                        height: '40px',
+                                        width: '38px',
+                                        minWidth: 0,
+                                        padding: '10px',
                                         marginLeft: 'auto',
                                         display: 'flex',
                                         justifyContent: 'center',
                                         alignItems: 'center',
                                     }}
                                     onOKActionDescription={t('LABEL_RESTORE_SETTINGS', 'Restore Settings')}
-                                    onClick={handleRestorePrompt}
+                                    onClick={() => requireParentalUnlock(locks, () => void handleRestorePrompt())}
                                 >
                                     <FaArrowRightToBracket size='1em' rotate={90} />
                                 </DialogButton>
                             </Focusable>
-                            <Focusable className='add-tab-btn' style={{ marginLeft: '10px' }}>
+                            <Focusable className='add-tab-btn' style={{ marginLeft: '6px' }}>
                                 <DialogButton
                                     disabled={!tabMasterManager.hasSettingsLoaded}
                                     style={{
                                         height: '40px',
-                                        width: '42px',
+                                        width: '38px',
                                         minWidth: 0,
-                                        padding: '10px 12px',
+                                        padding: '10px',
                                         marginLeft: 'auto',
                                         display: 'flex',
                                         justifyContent: 'center',
@@ -286,6 +341,7 @@ const buttonStyle = {
 }
 
 export const QuickAccessTitleView = ({ title, tabMasterManager }: QuickAccessTitleViewProps) => {
+    const locks = useTabLocks(tabMasterManager.locks)
     return (
         <Focusable
             style={{
@@ -308,17 +364,23 @@ export const QuickAccessTitleView = ({ title, tabMasterManager }: QuickAccessTit
                 disabled={!tabMasterManager.hasSettingsLoaded}
                 onOKActionDescription={t('LABEL_MANAGE_TAB_PROFILES', 'Manage Tab Profiles')}
                 style={buttonStyle}
-                onClick={() => showContextMenu(<TabProfilesMenu tabMasterManager={tabMasterManager} />)}
+                onClick={() =>
+                    requireParentalUnlock(locks, () =>
+                        showContextMenu(<TabProfilesMenu tabMasterManager={tabMasterManager} />)
+                    )
+                }
             >
                 <FaBookmark size='0.9em' />
             </DialogButton>
             <DialogButton
                 onOKActionDescription={t('LABEL_OPEN_SETTINGS', 'Open Settings')}
                 style={buttonStyle}
-                onClick={() => {
-                    Navigation.CloseSideMenus()
-                    Navigation.Navigate('/tab-master-settings')
-                }}
+                onClick={() =>
+                    requireParentalUnlock(locks, () => {
+                        Navigation.CloseSideMenus()
+                        Navigation.Navigate('/tab-master-settings')
+                    })
+                }
             >
                 <FaCog size='0.9em' />
             </DialogButton>

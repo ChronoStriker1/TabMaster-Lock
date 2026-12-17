@@ -10,6 +10,10 @@ const findHome = (root: any) => {
 }
 
 export const patchSettings = (tabMasterManager: TabMasterManager) => {
+    const firstCache = new WeakMap<any, any>()
+    const secondCache = new WeakMap<any, any>()
+    const thirdCache = new WeakMap<any, any>()
+
     return addPatch('/settings', (props: { path: string; children: ReactElement }) => {
         afterPatch(props.children, 'type', (_: any, ret1: any) => {
             if (!ret1?.type) {
@@ -17,40 +21,54 @@ export const patchSettings = (tabMasterManager: TabMasterManager) => {
                 return ret1
             }
 
-            let firstCache: any
-            let secondCache: any
-
-            if (firstCache) {
-                ret1.type = firstCache
+            const cachedFirst = firstCache.get(ret1.type)
+            if (cachedFirst) {
+                ret1.type = cachedFirst
                 return ret1
             }
 
+            if (typeof ret1.type !== 'function') return ret1
+            const origFirst = ret1.type
+
             afterPatch(ret1, 'type', (_: any, ret2: any) => {
-                //try to get as close to the element using the known path
+                // try to get as close to the element using the known path
                 const homePage = ret2?.props?.children?.props?.pages?.find((obj: any) => obj.route === '/settings/home')
-                if (!homePage) LogController.warn('Location of "home" page setting has changed') //log so we know if valve changes it
-                //if the known path has changed try searching from the top of this element
+                if (!homePage) LogController.warn('Location of "home" page setting has changed') // log so we know if valve changes it
+                // if the known path has changed try searching from the top of this element
                 const homeElement = findHome(homePage ?? ret2)
 
-                if (!homeElement) {
+                if (!homeElement?.type) {
                     LogController.raiseError("Couldn't find home element to patch in settings")
                     return ret2
                 }
 
-                if (secondCache) {
-                    homeElement.type = secondCache
+                const cachedSecond = secondCache.get(homeElement.type)
+                if (cachedSecond) {
+                    homeElement.type = cachedSecond
                     return ret2
                 }
+
+                if (typeof homeElement.type !== 'function') return ret2
+                const origSecond = homeElement.type
 
                 afterPatch(homeElement, 'type', (_: any, ret3: any) => {
                     const buttonElementContainer = findInReactTree(ret3, (elt: React.ReactElement) => {
                         return elt?.type?.toString?.().includes('HomeSettings')
                     })
 
-                    if (buttonElementContainer === undefined) {
+                    if (!buttonElementContainer?.type) {
                         LogController.raiseError("Couldn't find manage button component to patch in settings")
                         return ret3
                     }
+
+                    const cachedThird = thirdCache.get(buttonElementContainer.type)
+                    if (cachedThird) {
+                        buttonElementContainer.type = cachedThird
+                        return ret3
+                    }
+
+                    if (typeof buttonElementContainer.type !== 'function') return ret3
+                    const origThird = buttonElementContainer.type
 
                     afterPatch(buttonElementContainer, 'type', (_: any, ret4: any) => {
                         //* if ret exists but cannot find onClick then raise error because it is assumed valve has changed something
@@ -59,13 +77,13 @@ export const patchSettings = (tabMasterManager: TabMasterManager) => {
                             return ret4
                         }
 
-                        //* if ret is null then it is assumed that user has no hidden items so there is no button. do no raise error in this case
+                        //* if ret is null then it is assumed that user has no hidden items so there is no button. do not raise error in this case
                         if (!ret4) return ret4
 
                         const origOnClick = ret4.props.onClick
 
                         ret4.props.onClick = () => {
-                            if (tabMasterManager.getTabs().tabsMap.get('Collections')!.position === -1) {
+                            if (tabMasterManager.getTabs().tabsMap.get('Collections')?.position === -1) {
                                 showModal(
                                     <ConfirmModal
                                         strOKButtonText={t('LABEL_COLLECTIONS_UNHIDE_MANAGE', 'Unhide and Manage')}
@@ -93,16 +111,15 @@ export const patchSettings = (tabMasterManager: TabMasterManager) => {
                         return ret4
                     })
 
+                    thirdCache.set(origThird, buttonElementContainer.type)
                     return ret3
                 })
 
-                secondCache = homeElement.type
-
+                secondCache.set(origSecond, homeElement.type)
                 return ret2
             })
 
-            firstCache = ret1.type
-
+            firstCache.set(origFirst, ret1.type)
             return ret1
         })
 

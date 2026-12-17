@@ -54,14 +54,13 @@ export const GameEntry = ({ tags, appid, name, overrides, onChange }: GameEntryP
         })
     }, [overrides])
 
-    const selected: number[] = tagOverrides.map(override => override.tag)
-
-    const dropdownOptions: SingleDropdownOption[] = tags
-        .filter(tag => !selected.includes(tag.tag))
-        .sort((tagA, tagB) => tagA.string!.localeCompare(tagB.string!))
-        .map(storeTag => {
-            return { label: storeTag.string, data: storeTag.tag }
-        })
+    const dropdownOptions: SingleDropdownOption[] = useMemo(() => {
+        const selected = new Set(tagOverrides.map(override => override.tag))
+        return tags
+            .filter(tag => !selected.has(tag.tag))
+            .sort((tagA, tagB) => (tagA.string ?? '').localeCompare(tagB.string ?? ''))
+            .map(storeTag => ({ label: storeTag.string, data: storeTag.tag }))
+    }, [tags, tagOverrides])
 
     const onSelect = (option: SingleDropdownOption) => {
         onChange(appid, {

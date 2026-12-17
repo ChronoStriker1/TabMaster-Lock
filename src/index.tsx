@@ -38,9 +38,7 @@ export default definePlugin(() => {
     PluginController.setup(tabMasterManager)
 
     const loginUnregisterer = PluginController.initOnLogin(async () => {
-        await MicroSDeckInterop.waitForLoad()
-        if (!mounted) return
-        await SettingsManager.loadSettings()
+        await Promise.all([MicroSDeckInterop.waitForLoad(), SettingsManager.loadSettings()])
         if (!mounted) return
         await tabMasterManager.loadTabs()
         if (!mounted) return

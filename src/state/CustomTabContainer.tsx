@@ -1,7 +1,13 @@
 import { steamStores } from '../steamStores'
 import { EditableTabSettings } from '../components/modals/EditTabModal'
 import { Filter } from '../components/filters/Filters'
-import { filtersHaveType, getFlatTabAppGrid, getIncludedCategoriesFromBitField, updateTabCollection } from '@utils'
+import {
+    createFilteredCollectionView,
+    filtersHaveType,
+    getFlatTabAppGrid,
+    getIncludedCategoriesFromBitField,
+    updateTabCollection,
+} from '@utils'
 import { gamepadTabbedPageClasses, showModal } from '@decky/ui'
 import { SortOverrideMessage } from '../components/modals/SortOverrideMessage'
 import { ReactElement } from 'react'
@@ -84,11 +90,17 @@ export class CustomTabContainer implements TabContainer {
             AsDragDropCollection: () => null,
             AsEditableCollection: () => null,
             GetAppCountWithToolsFilter: appFilter => {
+                const apps = this.collection.visibleApps
+                if (!apps) return 0
                 if (appFilter && appFilter.Matches) {
-                    return this.collection.visibleApps.filter(appOverview => appFilter.Matches(appOverview)).length
+                    let count = 0
+                    for (let i = 0; i < apps.length; i++) {
+                        if (appFilter.Matches(apps[i])) count++
+                    }
+                    return count
                 }
 
-                return this.collection.visibleApps.length
+                return apps.length
             },
             bAllowsDragAndDrop: false,
             bIsDeletable: false,
@@ -110,10 +122,15 @@ export class CustomTabContainer implements TabContainer {
         sortingProps: Omit<TabAppGridComponentProps, 'collection'>,
         footer: SteamTab['footer'] = {},
         collectionAppFilter: any,
-        isMicroSDeckInstalled: boolean
+        isMicroSDeckInstalled: boolean,
+        excludedAppIds?: ReadonlySet<number> | null
     ): SteamTab | null {
         if (!isMicroSDeckInstalled && this.dependsOnMicroSDeck) return null
-        if (this.autoHide && this.collection.visibleApps.length === 0) return null
+        const displayCollection =
+            excludedAppIds && excludedAppIds.size > 0
+                ? createFilteredCollectionView(this.collection, excludedAppIds)
+                : this.collection
+        if (this.autoHide && displayCollection.visibleApps.length === 0) return null
         const showSortOverride = () => showModal(<SortOverrideMessage eSortBy={this.sortByOverride} />)
         if (this.sortByOverride !== -1) footer.onOptionsButton = showSortOverride
         const Grid = this.flattenGroups ? getFlatTabAppGrid(TabAppGrid) : TabAppGrid
@@ -126,7 +143,7 @@ export class CustomTabContainer implements TabContainer {
             footer: footer,
             content: createContent(
                 <Grid
-                    collection={this.collection}
+                    collection={displayCollection}
                     setSortBy={sortingProps.setSortBy}
                     eSortBy={this.sortByOverride === -1 ? sortingProps.eSortBy : this.sortByOverride}
                     showSortingContextMenu={
@@ -137,7 +154,7 @@ export class CustomTabContainer implements TabContainer {
             renderTabAddon: () => {
                 return (
                     <span className={gamepadTabbedPageClasses.TabCount}>
-                        {this.collection.GetAppCountWithToolsFilter(collectionAppFilter)}
+                        {displayCollection.GetAppCountWithToolsFilter(collectionAppFilter)}
                     </span>
                 )
             },
@@ -151,32 +168,41 @@ export class CustomTabContainer implements TabContainer {
     buildCollection(oldTabName?: string) {
         const tagOverrides = SettingsManager.getTagOverrides()
 
-        const { hidden, ...catsToIncludeObj } = getIncludedCategoriesFromBitField(this.categoriesToInclude)
+        const { hidden, games, music, software } = getIncludedCategoriesFromBitField(this.categoriesToInclude)
         const visibility = hidden ? 'allApps' : 'visibleApps'
-        let listToFilter: SteamAppOverview[] = []
+        const appTypeMap = steamStores.collectionStore.appTypeCollectionMap
 
-        for (const key in catsToIncludeObj) {
-            const category = key as keyof typeof catsToIncludeObj
-            if (catsToIncludeObj[category])
-                listToFilter = listToFilter.concat(
-                    steamStores.collectionStore.appTypeCollectionMap.get(`type-${category}`)![visibility]
-                )
+        const sources: SteamAppOverview[][] = []
+        if (games) {
+            const col = appTypeMap.get('type-games')?.[visibility]
+            if (col?.length) sources.push(col)
+        }
+        if (music) {
+            const col = appTypeMap.get('type-music')?.[visibility]
+            if (col?.length) sources.push(col)
+        }
+        if (software) {
+            const col = appTypeMap.get('type-software')?.[visibility]
+            if (col?.length) sources.push(col)
         }
 
-        const appsList = listToFilter.filter(appItem => {
-            if (this.filtersMode === 'and') {
-                return this.filters.every(filterSettings => Filter.run(filterSettings, appItem, tagOverrides))
-            } else {
-                return this.filters.some(filterSettings => Filter.run(filterSettings, appItem, tagOverrides))
+        const matches = Filter.compileGroup(this.filters, this.filtersMode, tagOverrides)
+        const appsList: SteamAppOverview[] = []
+        const appMap = new Map<AppId, SteamAppOverview>()
+
+        for (let s = 0; s < sources.length; s++) {
+            const source = sources[s]
+            for (let i = 0; i < source.length; i++) {
+                const appItem = source[i]
+                if (matches(appItem)) {
+                    appsList.push(appItem)
+                    appMap.set(appItem.appid, appItem)
+                }
             }
-        })
+        }
 
         this.collection.allApps = appsList
         this.collection.visibleApps = [...appsList]
-
-        const appMap = new Map<AppId, SteamAppOverview>()
-        appsList.forEach((appItem: SteamAppOverview) => appMap.set(appItem.appid, appItem))
-
         this.collection.apps = appMap
 
         if (this.displayAsCollection) {

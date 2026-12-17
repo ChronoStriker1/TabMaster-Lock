@@ -1,14 +1,17 @@
 // @ts-nocheck
-const { readdirSync, readFileSync, fil } = require('fs');
+const { readdirSync, readFileSync } = require('fs');
 const { parse, join } = require('path');
+const MarkdownIt = require('markdown-it');
 
+const mdIt = new MarkdownIt({ html: true });
 const docsDir = join(__dirname, './plugin-docs');
 
-const docFiles = readdirSync(docsDir).filter(file => file.endsWith(".md"));
+const docFiles = readdirSync(docsDir).filter(file => file.endsWith('.md'));
 const docs = {};
-docFiles.forEach(docFile => {
-	docs[parse(docFile).name] = readFileSync(join(docsDir, docFile), {encoding: "utf-8"});
-});
+for (const docFile of docFiles) {
+	const markdown = readFileSync(join(docsDir, docFile), { encoding: 'utf-8' });
+	docs[parse(docFile).name] = mdIt.render(markdown);
+}
 
 module.exports = function () {
 	return `export default ${JSON.stringify(docs)}`;

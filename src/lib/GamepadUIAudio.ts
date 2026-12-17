@@ -1,4 +1,4 @@
-import { findModuleExport } from '@decky/ui'
+import { findSteamExport } from './findSteamExport'
 
 export type SoundEffect =
     | 'bumper_end.wav'
@@ -45,6 +45,22 @@ export interface AudioPlaybackManager {
     PlayAudioURL: (path: SFXPath) => void
 }
 
-export const GamepadUIAudio: GamepadUIAudio = findModuleExport(modExport => {
-    if (modExport?.GamepadUIAudio) return modExport
-}).GamepadUIAudio
+let resolvedAudio: GamepadUIAudio | null | undefined
+
+/**
+ * Lazily resolves Steam's GamepadUIAudio export without crashing or scanning modules at plugin load time.
+ */
+export function getGamepadUIAudio(): GamepadUIAudio | undefined {
+    if (resolvedAudio !== undefined) {
+        return resolvedAudio ?? undefined
+    }
+    const found = findSteamExport<{ GamepadUIAudio?: GamepadUIAudio } | GamepadUIAudio>(
+        value =>
+            typeof value === 'object' &&
+            value !== null &&
+            ('GamepadUIAudio' in value || 'AudioPlaybackManager' in value)
+    )
+    const audio = found && 'GamepadUIAudio' in found ? found.GamepadUIAudio : (found as GamepadUIAudio | undefined)
+    resolvedAudio = audio ?? null
+    return audio
+}

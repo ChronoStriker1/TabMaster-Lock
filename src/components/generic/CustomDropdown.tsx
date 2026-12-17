@@ -93,9 +93,9 @@ export const CustomDropdown = ({
     const [changed, setChanged] = useState(false)
 
     useEffect(() => {
-        if (changed) {
-            setTimeout(() => setChanged(false), 15)
-        }
+        if (!changed) return
+        const timer = setTimeout(() => setChanged(false), 15)
+        return () => clearTimeout(timer)
     }, [changed])
 
     useEffect(() => {

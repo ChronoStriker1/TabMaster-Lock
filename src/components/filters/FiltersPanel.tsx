@@ -15,6 +15,7 @@ interface FiltersPanelProps {
     canAddFilter: boolean
     shouldFocusAddButton?: boolean
     collapseFilters?: boolean
+    matchingAppCount?: number | null
 }
 
 export const FiltersPanel = ({
@@ -26,6 +27,7 @@ export const FiltersPanel = ({
     canAddFilter,
     shouldFocusAddButton,
     collapseFilters,
+    matchingAppCount,
 }: FiltersPanelProps) => {
     const modeOptions = [
         { label: t('LABEL_AND', 'And'), data: 'and' },
@@ -51,7 +53,13 @@ export const FiltersPanel = ({
 
     const element = (
         <Focusable style={{ marginTop: '24px' }} className='edit-filters-container'>
-            <PanelSection title={t('TITLE_FILTERS', 'Filters')}>
+            <PanelSection
+                title={
+                    matchingAppCount != null
+                        ? `${t('TITLE_FILTERS', 'Filters')} (${matchingAppCount} ${matchingAppCount === 1 ? t('LABEL_APP_SINGULAR', 'App') : t('LABEL_APP_PLURAL', 'Apps')})`
+                        : t('TITLE_FILTERS', 'Filters')
+                }
+            >
                 <PanelSectionRow>
                     <Field
                         label={t('LABEL_GROUP_COMBINATION_LOGIC', 'Group Combination Logic')}

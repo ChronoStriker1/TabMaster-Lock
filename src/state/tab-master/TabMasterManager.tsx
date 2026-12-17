@@ -2,9 +2,8 @@ import { steamStores } from '../../steamStores'
 import { EditableTabSettings } from '../../components/modals/EditTabModal'
 import { Filter } from '../../components/filters/Filters'
 import { CustomTabContainer } from '../CustomTabContainer'
-import { v4 as uuidv4 } from 'uuid'
 import { TabLockController } from '../../lib/controllers/TabLockController'
-import { defaultTabsSettings, getNonBigIntUserId, isCustomTabContainer } from '@utils'
+import { generateId, getDefaultTabsSettings, getNonBigIntUserId, isCustomTabContainer } from '@utils'
 import { PresetName, PresetOptions, getPreset } from '../../presets/presets'
 import { TabProfileManager } from '../TabProfileManager'
 import { AUTO_BACKUP_NAME } from '../../constants'
@@ -49,19 +48,22 @@ function flattenFilters(filters: TabFilterSettings<FilterType>[]): TabFilterSett
  */
 export class TabMasterManager {
     public readonly locks = new TabLockController(() => this.update())
+    public revision = 0
     private tabsMap: Map<string, TabContainer>
     private visibleTabsList: TabContainer[] = []
     private hiddenTabsList: TabContainer[] = []
 
     private hasLoaded: boolean
+    private loadGeneration = 0
 
     private currentUsersFriends: FriendEntry[] = []
     private friendsGameMap: Map<number, number[]> = new Map()
+    private friendsGameSetMap: Map<number, Set<number>> = new Map()
     private allStoreTags: TagResponse[] = []
     private userHasVisibleFavorites: boolean = false
     private userHasVisibleSoundtracks: boolean = false
 
-    private userCollectionIds: string[] = []
+    private userCollectionIds: Set<string> = new Set()
 
     public eventBus = new EventTarget()
 
@@ -69,6 +71,8 @@ export class TabMasterManager {
 
     private disposers: (() => void)[] = []
     private collectionDisposers: { [collectionId: string]: () => void } = {}
+    private playtimeTimer: ReturnType<typeof setTimeout> | null = null
+    private rebuildTimer: ReturnType<typeof setTimeout> | null = null
 
     public tabProfileManager: TabProfileManager | undefined
     public invalidSettingsLoaded: {
@@ -90,7 +94,7 @@ export class TabMasterManager {
             confirmReset: async () => {},
         }
         this.invalidSettingsLoaded.waitForResetConfirmation = new Promise(
-            async resolve =>
+            resolve =>
                 (this.invalidSettingsLoaded.confirmReset = async () => {
                     this.invalidSettingsLoaded.isTrue = false
                     resolve(0)
@@ -102,18 +106,20 @@ export class TabMasterManager {
         if (!this.hasLoaded) return
 
         const microSDeckTabs: string[] = []
-        for (let tab of this.tabsMap.values()) {
+        for (const tab of this.tabsMap.values()) {
             if ((tab as CustomTabContainer).dependsOnMicroSDeck) microSDeckTabs.push(tab.id)
         }
 
-        TabErrorController.validateTabs(microSDeckTabs, this, true)
+        if (microSDeckTabs.length > 0) {
+            TabErrorController.validateTabs(microSDeckTabs, this, true)
+        }
     }
 
     private initReactions(): void {
         // * subscribe to changes to all games
         this.addDisposer(
             reaction(
-                () => steamStores.collectionStore.GetCollection('type-games').allApps,
+                () => steamStores.collectionStore.GetCollection('type-games')?.allApps,
                 this.rebuildCustomTabsOnCollectionChange.bind(this),
                 { delay: 600 }
             )
@@ -122,23 +128,23 @@ export class TabMasterManager {
         // * subscribe to when visible favorites change
         this.addDisposer(
             reaction(
-                () => steamStores.collectionStore.GetCollection('favorite').allApps.length,
+                () => steamStores.collectionStore.GetCollection('favorite')?.allApps?.length ?? 0,
                 this.handleNumOfVisibleFavoritesChanged.bind(this)
             )
         )
 
-        // *subscribe to when visible soundtracks change
+        // * subscribe to when visible soundtracks change
         this.addDisposer(
             reaction(
-                () => steamStores.collectionStore.GetCollection('type-music').visibleApps.length,
+                () => steamStores.collectionStore.GetCollection('type-music')?.visibleApps?.length ?? 0,
                 this.handleNumOfVisibleSoundtracksChanged.bind(this)
             )
         )
 
-        // *subscribe to when installed games change
+        // * subscribe to when installed games change
         this.addDisposer(
             reaction(
-                () => steamStores.collectionStore.GetCollection('local-install').allApps.length,
+                () => steamStores.collectionStore.GetCollection('local-install')?.allApps?.length ?? 0,
                 this.rebuildCustomTabsOnCollectionChange.bind(this)
             )
         )
@@ -146,7 +152,7 @@ export class TabMasterManager {
         // * subscribe to game hide or show
         this.addDisposer(
             reaction(
-                () => steamStores.collectionStore.GetCollection('hidden').allApps.length,
+                () => steamStores.collectionStore.GetCollection('hidden')?.allApps?.length ?? 0,
                 this.rebuildCustomTabsOnCollectionChange.bind(this),
                 { delay: 50 }
             )
@@ -156,7 +162,7 @@ export class TabMasterManager {
         if (steamStores.collectionStore.GetCollection('desk-desktop-apps')) {
             this.addDisposer(
                 reaction(
-                    () => steamStores.collectionStore.GetCollection('desk-desktop-apps').allApps.length,
+                    () => steamStores.collectionStore.GetCollection('desk-desktop-apps')?.allApps?.length ?? 0,
                     this.rebuildCustomTabsOnCollectionChange.bind(this)
                 )
             )
@@ -164,17 +170,24 @@ export class TabMasterManager {
 
         // * subscribe for when collections are deleted
         this.addDisposer(
-            reaction(() => steamStores.collectionStore.userCollections.length, this.handleUserCollectionRemove.bind(this))
+            reaction(
+                () => steamStores.collectionStore.userCollections.length,
+                this.handleUserCollectionRemove.bind(this)
+            )
         )
 
-        this.handleUserCollectionRemove(steamStores.collectionStore.userCollections.length) // * this loads the collection ids for the first time.
+        this.handleUserCollectionRemove(steamStores.collectionStore.userCollections.length)
 
         // * subscribe to user's friendlist updates
-        this.addDisposer(reaction(() => steamStores.friendStore.allFriends, this.handleFriendsReaction.bind(this), { delay: 50 }))
+        this.addDisposer(
+            reaction(() => steamStores.friendStore.allFriends, this.handleFriendsReaction.bind(this), { delay: 50 })
+        )
 
         // * subscribe to store tag list changes
         this.addDisposer(
-            reaction(() => steamStores.appStore.m_mapStoreTagLocalization, this.storeTagReaction.bind(this), { delay: 50 })
+            reaction(() => steamStores.appStore.m_mapStoreTagLocalization, this.storeTagReaction.bind(this), {
+                delay: 50,
+            })
         )
 
         // * subscribe to tag override changes
@@ -184,40 +197,58 @@ export class TabMasterManager {
         SettingsManager.setLocalCollectionReaction(this.localCollectionsReaction.bind(this))
 
         // * subscribe to achievement cache changes
-        this.addDisposer(
-            reaction(
-                () => appAchievementProgressCache.m_achievementProgress.mapCache.size,
-                this.handleAchievementsReaction.bind(this)
+        if (typeof appAchievementProgressCache !== 'undefined') {
+            this.addDisposer(
+                reaction(
+                    () => appAchievementProgressCache.m_achievementProgress?.mapCache?.size ?? 0,
+                    this.handleAchievementsReaction.bind(this)
+                )
             )
-        )
+        }
 
-        //* subscribe to app close for time played updates
-        this.addDisposer(
-            SteamClient.GameSessions.RegisterForAppLifetimeNotifications(
-                e =>
-                    !e.bRunning && // skip if game is running
-                    Array.from(this.tabsMap.values()).find(
-                        tabContainer =>
-                            tabContainer.filters &&
-                            (tabContainer as CustomTabContainer).containsFilterType('time played')
-                    ) && //skip if no time played filters exist
-                    setTimeout(() => {
-                        this.rebuildCustomTabs()
-                        this.update()
-                    }, 3500)
-            ).unregister
-        ) //add slight dealy because sometimes app playtime runs 1 min behind
+        // * subscribe to app lifetime notifications for stealth/auto-lock and playtime updates
+        const appLifetimeSub = SteamClient.GameSessions?.RegisterForAppLifetimeNotifications?.(e => {
+            if (e.bRunning) {
+                this.locks.onGameLaunched()
+                return
+            }
+            this.locks.onGameExited()
+            let hasTimePlayedFilter = false
+            for (const tabContainer of this.tabsMap.values()) {
+                if (
+                    tabContainer.filters &&
+                    (tabContainer as CustomTabContainer).containsFilterType('time played', 'recent playtime')
+                ) {
+                    hasTimePlayedFilter = true
+                    break
+                }
+            }
+            if (!hasTimePlayedFilter) return
+
+            if (this.playtimeTimer !== null) clearTimeout(this.playtimeTimer)
+            // add slight delay because sometimes app playtime runs 1 min behind
+            this.playtimeTimer = setTimeout(() => {
+                this.playtimeTimer = null
+                if (!this.hasLoaded) return
+                this.rebuildCustomTabs()
+                this.update()
+            }, 3500)
+        })
+        if (appLifetimeSub?.unregister) {
+            this.addDisposer(() => appLifetimeSub.unregister())
+        }
 
         this.handleFriendsReaction(steamStores.friendStore.allFriends)
         this.storeTagReaction(steamStores.appStore.m_mapStoreTagLocalization)
         MicroSDeckInterop.initEventHandlers({ change: this.handleMicroSDeckChange.bind(this) })
 
         // Register for install folder changes
-        this.addDisposer(
-            SteamClient.InstallFolder.RegisterForInstallFolderChanges(() => {
-                this.handleInstallFolderChanges()
-            }).unregister
-        )
+        const installFolderSub = SteamClient.InstallFolder?.RegisterForInstallFolderChanges?.(() => {
+            this.handleInstallFolderChanges()
+        })
+        if (installFolderSub?.unregister) {
+            this.addDisposer(() => installFolderSub.unregister())
+        }
     }
 
     /**
@@ -231,7 +262,10 @@ export class TabMasterManager {
 
         if (!userHadVisibleFavorites && numOfVisibleFavorites !== 0) {
             this.userHasVisibleFavorites = true
-            const favoriteTabContainer = { ...defaultTabsSettings.Favorites, position: this.visibleTabsList.length }
+            const favoriteTabContainer = {
+                ...getDefaultTabsSettings().Favorites,
+                position: this.visibleTabsList.length,
+            }
             this.visibleTabsList.push(this.addDefaultTabContainer(favoriteTabContainer))
             this.updateAndSave()
         }
@@ -253,7 +287,10 @@ export class TabMasterManager {
 
         if (!userHadVisibleSoundtracks && numOfVisibleSoundtracks !== 0) {
             this.userHasVisibleSoundtracks = true
-            const soundtrackTabContainer = { ...defaultTabsSettings.Soundtracks, position: this.visibleTabsList.length }
+            const soundtrackTabContainer = {
+                ...getDefaultTabsSettings().Soundtracks,
+                position: this.visibleTabsList.length,
+            }
             this.visibleTabsList.push(this.addDefaultTabContainer(soundtrackTabContainer))
             this.updateAndSave()
         }
@@ -265,15 +302,20 @@ export class TabMasterManager {
     }
 
     /**
-     * Handles rebuilding tabs when a collection changes.
+     * Coalesces back-to-back collection reactions into a single custom tab rebuild pass.
      */
     private rebuildCustomTabsOnCollectionChange() {
         if (!this.hasLoaded) return
-        this.rebuildCustomTabs()
+        if (this.rebuildTimer !== null) return
+        this.rebuildTimer = setTimeout(() => {
+            this.rebuildTimer = null
+            if (!this.hasLoaded) return
+            this.rebuildCustomTabs()
+        }, 50)
     }
 
     /**
-     * Handles rebuilding tabs when a collection changes.
+     * Rebuilds all visible custom tabs.
      */
     private rebuildCustomTabs() {
         if (!this.hasLoaded) return
@@ -292,27 +334,25 @@ export class TabMasterManager {
     private handleUserCollectionRemove(newLength: number) {
         const userCollections = steamStores.collectionStore.userCollections
 
-        if (newLength < this.userCollectionIds.length && this.hasLoaded) {
+        if (newLength < this.userCollectionIds.size && this.hasLoaded) {
             let validateTabs = false
-            const collectionsInUse = Object.keys(this.collectionDisposers)
-            const currentUserCollectionIds = userCollections.map(collection => collection.id)
+            const currentIds = new Set(userCollections.map(collection => collection.id))
 
-            this.userCollectionIds = this.userCollectionIds.filter(id => {
-                const isIncluded = currentUserCollectionIds.includes(id)
-
-                if (!isIncluded && collectionsInUse.includes(id)) {
-                    validateTabs = true
-                    this.collectionDisposers[id]()
-                    delete this.collectionDisposers[id]
+            for (const id of Array.from(this.userCollectionIds)) {
+                if (!currentIds.has(id)) {
+                    this.userCollectionIds.delete(id)
+                    if (this.collectionDisposers[id]) {
+                        validateTabs = true
+                        this.collectionDisposers[id]()
+                        delete this.collectionDisposers[id]
+                    }
                 }
-
-                return isIncluded
-            })
+            }
 
             if (validateTabs) TabErrorController.validateTabs(Array.from(this.tabsMap.keys()), this)
         } else {
             for (const userCollection of userCollections) {
-                if (!this.userCollectionIds.includes(userCollection.id)) this.userCollectionIds.push(userCollection.id)
+                this.userCollectionIds.add(userCollection.id)
             }
         }
     }
@@ -325,14 +365,12 @@ export class TabMasterManager {
         if (storeTagLocalizationMap) {
             const tagEntriesArray = Object.entries(storeTagLocalizationMap)
 
-            this.allStoreTags = tagEntriesArray.map(([tag, string]) => {
-                return {
-                    tag: parseInt(tag),
-                    string,
-                }
-            })
+            this.allStoreTags = tagEntriesArray.map(([tag, string]) => ({
+                tag: parseInt(tag),
+                string,
+            }))
 
-            PythonInterop.setTags(this.allStoreTags)
+            void PythonInterop.setTags(this.allStoreTags)
         } else {
             LogController.error('Failed to get store tags. Both _data and data_ were undefined')
         }
@@ -342,17 +380,12 @@ export class TabMasterManager {
      * Handles updating tabs when the user's tagOverrides change.
      */
     private tagOverridesReaction() {
-        const customTabsList = this.visibleTabsList.filter(
-            tabContainer => tabContainer.filters && tabContainer.filters.length !== 0
-        )
-
-        customTabsList.forEach(tabContainer => {
-            const tagsFilters = tabContainer.filters!.filter(
-                (filter: TabFilterSettings<FilterType>) => filter.type === 'tags'
-            ) as TabFilterSettings<'tags'>[]
-
-            if (tagsFilters.length > 0) {
-                ;(tabContainer as CustomTabContainer).buildCollection()
+        this.visibleTabsList.forEach(tabContainer => {
+            if (tabContainer.filters && tabContainer.filters.length !== 0) {
+                const tab = tabContainer as CustomTabContainer
+                if (tab.containsFilterType('tags')) {
+                    tab.buildCollection()
+                }
             }
         })
     }
@@ -391,14 +424,18 @@ export class TabMasterManager {
         }
     }
 
+    private setFriendOwnedGames(friendId: number, ownedGames: number[]) {
+        this.friendsGameMap.set(friendId, ownedGames)
+        this.friendsGameSetMap.set(friendId, new Set(ownedGames))
+    }
+
     /**
      * Handles updating state when the user's friends list changes.
      * @param friends An array of the user's friends.
      */
     private handleFriendsReaction(friends: FriendStoreEntry[]) {
-        // console.log("We reacted to friend store changes!");
-        this.currentUsersFriends = friends.map((storeEntry: FriendStoreEntry) => {
-            const entry = storeEntry
+        const generation = this.loadGeneration
+        this.currentUsersFriends = (friends ?? []).map((entry: FriendStoreEntry) => {
             const userid = getNonBigIntUserId(
                 entry.m_persona.m_steamid.m_ulSteamID.low,
                 entry.m_persona.m_steamid.m_ulSteamID.high
@@ -412,66 +449,62 @@ export class TabMasterManager {
             }
         })
 
-        PythonInterop.setFriends(this.currentUsersFriends)
+        void PythonInterop.setFriends(this.currentUsersFriends)
 
-        Promise.all(
-            this.currentUsersFriends.map((friend: FriendEntry) => {
-                //* pretty sure it returns undefined if friends account is set to private, not sure if we should handle this in the ui
+        const currentFriendIds = new Set(this.currentUsersFriends.map(friend => friend.steamid))
+
+        Promise.allSettled(
+            this.currentUsersFriends.map((friend: FriendEntry) =>
                 steamStores.friendStore.FetchOwnedGames(friend.steamid).then(res => {
-                    this.friendsGameMap.set(friend.steamid, res ? Array.from(res.setApps) : [])
+                    if (generation !== this.loadGeneration) return
+                    this.setFriendOwnedGames(friend.steamid, res ? Array.from(res.setApps) : [])
                 })
-            })
+            )
         ).then(() => {
-            PythonInterop.setFriendGames(this.friendsGameMap)
+            if (generation !== this.loadGeneration) return
+
+            // Prune games for removed friends
+            for (const friendId of Array.from(this.friendsGameMap.keys())) {
+                if (!currentFriendIds.has(friendId)) {
+                    this.friendsGameMap.delete(friendId)
+                    this.friendsGameSetMap.delete(friendId)
+                }
+            }
+
+            void PythonInterop.setFriendGames(this.friendsGameMap)
 
             if (!this.hasLoaded) return
 
-            const listOfBadFriends: Set<number> = new Set()
-            const customTabsList = this.visibleTabsList.filter(
-                tabContainer => tabContainer.filters && tabContainer.filters.length !== 0
-            )
+            let modifiedAnyFilter = false
 
-            //* splitting these loops up is technically more efficient, otherwise we end up with 3 or 4 nested loops
-            customTabsList.forEach((tabContainer: TabContainer) => {
-                const friendsFilters = tabContainer.filters!.filter(
-                    (filter: TabFilterSettings<FilterType>) => filter.type === 'friends'
+            this.tabsMap.forEach(tabContainer => {
+                if (!tabContainer.filters || tabContainer.filters.length === 0) return
+                const friendsFilters = flattenFilters(tabContainer.filters).filter(
+                    filter => filter.type === 'friends'
                 ) as TabFilterSettings<'friends'>[]
-                const friendsIds2D: number[][] = friendsFilters.map(collectionFilter => collectionFilter.params.friends)
+                if (friendsFilters.length === 0) return
 
-                if (friendsIds2D.length > 0) {
-                    //* cheap way to remove duplicates, so we only have to do one loop later
-                    const friendsIds: number[] = [...new Set(friendsIds2D.flat())]
-
-                    for (const id of friendsIds) {
-                        const stillFriends = this.currentUsersFriends.find(friendEntry => friendEntry.steamid === id)
-
-                        if (!stillFriends) listOfBadFriends.add(id)
+                let modifiedThisTab = false
+                for (const friendFilter of friendsFilters) {
+                    const before = friendFilter.params.friends.length
+                    friendFilter.params.friends = friendFilter.params.friends.filter(id => currentFriendIds.has(id))
+                    if (friendFilter.params.friends.length !== before) {
+                        modifiedThisTab = true
+                        modifiedAnyFilter = true
                     }
                 }
-            })
 
-            customTabsList.forEach(tabContainer => {
-                let shouldRebuildCollection = false
-                const friendsFilters = tabContainer.filters!.filter(
-                    (filter: TabFilterSettings<FilterType>) => filter.type === 'friends'
-                ) as TabFilterSettings<'friends'>[]
-
-                //* remove friend's id from filter
-                friendsFilters.forEach((friendFilter: TabFilterSettings<'friends'>) => {
-                    for (const id of listOfBadFriends) {
-                        const badFriendIdx = friendFilter.params.friends.indexOf(id)
-
-                        if (badFriendIdx >= 0) {
-                            shouldRebuildCollection = true
-                            friendFilter.params.friends.splice(badFriendIdx, 1)
-                        }
-                    }
-                })
-
-                if (shouldRebuildCollection) {
+                if (tabContainer.position > -1) {
                     ;(tabContainer as CustomTabContainer).buildCollection()
                 }
+                if (modifiedThisTab) {
+                    modifiedAnyFilter = true
+                }
             })
+
+            if (modifiedAnyFilter) {
+                this.updateAndSave()
+            }
         })
     }
 
@@ -490,7 +523,7 @@ export class TabMasterManager {
     }
 
     /**
-     * Handles updating state when the the achievement cache changes.
+     * Handles updating state when the achievement cache changes.
      * @param _size The size of the achievements map.
      */
     private handleAchievementsReaction(_size: number) {
@@ -511,13 +544,9 @@ export class TabMasterManager {
         this.visibleTabsList.forEach(tabContainer => {
             if (tabContainer.filters) {
                 const tab = tabContainer as CustomTabContainer
-                if (tab.containsFilterType('last played', 'release date')) {
-                    if (!tab.containsFilterType('merge')) {
-                        //@ts-ignore
-                        if (tab.filters.find(filter => filter.params.daysAgo !== undefined)) {
-                            tab.buildCollection()
-                        }
-                    } else {
+                if (tab.containsFilterType('last played', 'release date', 'purchase date')) {
+                    const flat = flattenFilters(tab.filters)
+                    if (flat.some(filter => (filter.params as any)?.daysAgo !== undefined)) {
                         tab.buildCollection()
                     }
                 }
@@ -533,15 +562,36 @@ export class TabMasterManager {
     }
 
     /**
-     * Handles cleaning up all reactions.
+     * Handles cleaning up all reactions and pending timers.
      */
     disposeReactions(): void {
-        this.disposers.forEach(disposer => disposer())
+        this.loadGeneration++
+        if (this.playtimeTimer !== null) {
+            clearTimeout(this.playtimeTimer)
+            this.playtimeTimer = null
+        }
+        if (this.rebuildTimer !== null) {
+            clearTimeout(this.rebuildTimer)
+            this.rebuildTimer = null
+        }
+        this.disposers.forEach(disposer => {
+            try {
+                disposer()
+            } catch (e) {
+                LogController.warn('Error disposing TabMaster reaction:', e)
+            }
+        })
         for (const disposer of Object.values(this.collectionDisposers)) {
-            disposer()
+            try {
+                disposer()
+            } catch (e) {
+                LogController.warn('Error disposing collection reaction:', e)
+            }
         }
         this.disposers = []
         this.collectionDisposers = {}
+        SettingsManager.setTagOverrideReaction(() => {})
+        SettingsManager.setLocalCollectionReaction(() => {})
     }
 
     /**
@@ -550,7 +600,9 @@ export class TabMasterManager {
      * @param updatedTabSettings The new settings for the tab.
      */
     updateCustomTab(customTabId: string, updatedTabSettings: EditableTabSettings) {
-        ;(this.tabsMap.get(customTabId) as CustomTabContainer).update(updatedTabSettings)
+        const tabContainer = this.tabsMap.get(customTabId) as CustomTabContainer | undefined
+        if (!tabContainer) return
+        tabContainer.update(updatedTabSettings)
 
         const filters = updatedTabSettings.filters
         if (filters) this.addCollectionReactionsForFilters(flattenFilters(filters))
@@ -564,17 +616,23 @@ export class TabMasterManager {
      * @param flattenGroups Whether to show the sorted apps in one grid instead of one per group.
      */
     updateDefaultTab(tabId: string, flattenGroups: boolean) {
-        this.tabsMap.get(tabId)!.flattenGroups = flattenGroups
+        const tabContainer = this.tabsMap.get(tabId)
+        if (!tabContainer) return
+        tabContainer.flattenGroups = flattenGroups
         this.updateAndSave()
     }
 
     /**
      * Reorders the tabs.
-     * @param orederedTabIds The updated order of tabs.
+     * @param orderedTabIds The updated order of tabs.
      */
-    reorderTabs(orederedTabIds: string[]) {
-        for (let i = 0; i < orederedTabIds.length; i++) {
-            this.tabsMap.get(orederedTabIds[i])!.position = i
+    reorderTabs(orderedTabIds: string[]) {
+        let pos = 0
+        for (let i = 0; i < orderedTabIds.length; i++) {
+            const tab = this.tabsMap.get(orderedTabIds[i])
+            if (tab) {
+                tab.position = pos++
+            }
         }
 
         this.rebuildTabLists()
@@ -586,12 +644,21 @@ export class TabMasterManager {
      * @param tabId The id of the tab to hide.
      */
     hideTab(tabId: string) {
-        const tabContainer = this.tabsMap.get(tabId)!
+        const tabContainer = this.tabsMap.get(tabId)
+        if (!tabContainer || tabContainer.position < 0) return
 
-        this.hiddenTabsList.push(this.visibleTabsList.splice(tabContainer.position, 1)[0])
-        this.visibleTabsList.slice(tabContainer.position).forEach(tabContainer => tabContainer.position--)
+        const removedIndex = this.visibleTabsList.indexOf(tabContainer)
+        if (removedIndex !== -1) {
+            this.visibleTabsList.splice(removedIndex, 1)
+            for (let i = removedIndex; i < this.visibleTabsList.length; i++) {
+                this.visibleTabsList[i].position = i
+            }
+        }
 
         tabContainer.position = -1
+        if (!this.hiddenTabsList.includes(tabContainer)) {
+            this.hiddenTabsList.push(tabContainer)
+        }
 
         this.updateAndSave()
     }
@@ -601,12 +668,15 @@ export class TabMasterManager {
      * @param tabId The id of the tab to show.
      */
     showTab(tabId: string) {
-        const tabContainer = this.tabsMap.get(tabId)!
-        if (tabContainer.position > -1) return
-        const hiddenIndex = this.hiddenTabsList.findIndex(hiddenTabContainer => hiddenTabContainer === tabContainer)
+        const tabContainer = this.tabsMap.get(tabId)
+        if (!tabContainer || tabContainer.position > -1) return
+        const hiddenIndex = this.hiddenTabsList.indexOf(tabContainer)
 
         tabContainer.position = this.visibleTabsList.length
-        this.visibleTabsList.push(this.hiddenTabsList.splice(hiddenIndex, 1)[0])
+        if (hiddenIndex > -1) {
+            this.hiddenTabsList.splice(hiddenIndex, 1)
+        }
+        this.visibleTabsList.push(tabContainer)
 
         if (tabContainer.filters && (tabContainer as CustomTabContainer).collection.allApps === undefined) {
             ;(tabContainer as CustomTabContainer).buildCollection()
@@ -620,29 +690,25 @@ export class TabMasterManager {
      * @param tabId The id of the tab to delete.
      */
     deleteTab(tabId: string) {
-        const tabContainer = this.tabsMap.get(tabId)!
+        const tabContainer = this.tabsMap.get(tabId)
+        if (!tabContainer) return
 
         if (isCustomTabContainer(tabContainer)) {
             tabContainer.cleanupTab()
         }
 
-        let tabsArrayToRemoveFrom: TabContainer[]
-        let updateIndexes = false
-        let index: number
-
         if (tabContainer.position > -1) {
-            tabsArrayToRemoveFrom = this.visibleTabsList
-            index = tabContainer.position
-            updateIndexes = true
+            const index = this.visibleTabsList.indexOf(tabContainer)
+            if (index > -1) {
+                this.visibleTabsList.splice(index, 1)
+                for (let i = index; i < this.visibleTabsList.length; i++) {
+                    this.visibleTabsList[i].position = i
+                }
+            }
         } else {
-            tabsArrayToRemoveFrom = this.hiddenTabsList
-            index = this.hiddenTabsList.findIndex(hiddenTabContainer => hiddenTabContainer === tabContainer)
-        }
-
-        tabsArrayToRemoveFrom.splice(index, 1)
-        if (updateIndexes) {
-            for (let i = index; i < this.visibleTabsList.length; i++) {
-                this.visibleTabsList[i].position--
+            const index = this.hiddenTabsList.indexOf(tabContainer)
+            if (index > -1) {
+                this.hiddenTabsList.splice(index, 1)
             }
         }
 
@@ -658,15 +724,6 @@ export class TabMasterManager {
 
     /**
      * Creates a new custom tab.
-     * @param title The title of the tab.
-     * @param position The position of the tab.
-     * @param filterSettingsList The list of filters for the tab.
-     * @param filtersMode The logic mode for these filters.
-     * @param categoriesToInclude A bit field of which categories should be included in the tab.
-     * @param autoHide Whether or not the tab should automatically be hidden if it's collection is empty.
-     * @param visibleToOthers Whether or not the tab can be copied by other users.
-     * @param sortByOverride The eSortBy number to force use for sorting. -1 ignores override.
-     * @param flattenGroups Whether to show the sorted apps in one grid instead of one per group.
      */
     createCustomTab(
         title: string,
@@ -680,7 +737,7 @@ export class TabMasterManager {
         sortByOverride: number,
         flattenGroups: boolean
     ) {
-        const id = uuidv4()
+        const id = generateId()
         this.addCollectionReactionsForFilters(flattenFilters(filterSettingsList))
         this.visibleTabsList.push(
             this.addCustomTabContainer(
@@ -721,23 +778,18 @@ export class TabMasterManager {
      * @param filters The array of filters to check.
      */
     private addCollectionReactionsForFilters(filters: TabFilterSettings<FilterType>[]): void {
-        const collectionFilters = filters.filter(
-            (filter: TabFilterSettings<FilterType>) => filter.type === 'collection'
-        )
+        for (const filter of filters) {
+            if (filter.type !== 'collection') continue
+            const collectionId: string = (filter as TabFilterSettings<'collection'>).params.id
 
-        if (collectionFilters.length > 0) {
-            for (const collectionFilter of collectionFilters) {
-                const collectionId: string = (collectionFilter as TabFilterSettings<'collection'>).params.id
-
-                if (!this.collectionDisposers[collectionId]) {
-                    //* subscribe to user collection updates
-                    this.collectionDisposers[collectionId] = reaction(
-                        () => steamStores.collectionStore.GetCollection(collectionId).allApps.length,
-                        () => {
-                            this.rebuildCustomTabsOnCollectionChange()
-                        }
-                    )
-                }
+            if (!this.collectionDisposers[collectionId]) {
+                //* subscribe to user collection updates
+                this.collectionDisposers[collectionId] = reaction(
+                    () => steamStores.collectionStore.GetCollection(collectionId)?.allApps?.length ?? 0,
+                    () => {
+                        this.rebuildCustomTabsOnCollectionChange()
+                    }
+                )
             }
         }
     }
@@ -745,31 +797,42 @@ export class TabMasterManager {
     /**
      * Loads data that doesn't need to be waited for when starting the plugin
      */
-    loadUserDataAsync() {
+    loadUserDataAsync(generation: number) {
         PythonInterop.getTags().then((res: TagResponse[] | Error) => {
+            if (generation !== this.loadGeneration) return
             if (res instanceof Error) {
                 LogController.raiseError(`Error loading tags \n ${res.message}`)
-            } else {
-                if (this.allStoreTags.length === 0) {
-                    this.allStoreTags = res
-                }
+            } else if (this.allStoreTags.length === 0) {
+                this.allStoreTags = res
             }
         })
         PythonInterop.getFriends().then(res => {
+            if (generation !== this.loadGeneration) return
             if (res instanceof Error) {
                 LogController.raiseError(`Error loading friends \n ${res.message}`)
-            } else {
-                if (this.currentUsersFriends.length === 0) {
-                    this.currentUsersFriends = res
-                }
+            } else if (this.currentUsersFriends.length === 0) {
+                this.currentUsersFriends = res
             }
         })
         PythonInterop.getFriendsGames().then(res => {
+            if (generation !== this.loadGeneration) return
             if (res instanceof Error) {
                 LogController.raiseError(`Error loading friends games \n ${res.message}`)
-            } else {
-                if (this.friendsGameMap.size === 0) {
-                    this.friendsGameMap = res
+            } else if (this.friendsGameMap.size === 0) {
+                this.friendsGameMap = res
+                this.friendsGameSetMap.clear()
+                res.forEach((ownedGames, friendId) => {
+                    this.friendsGameSetMap.set(friendId, new Set(ownedGames))
+                })
+                if (this.hasLoaded) {
+                    this.visibleTabsList.forEach(tabContainer => {
+                        if (
+                            tabContainer.filters &&
+                            (tabContainer as CustomTabContainer).containsFilterType('friends')
+                        ) {
+                            ;(tabContainer as CustomTabContainer).buildCollection()
+                        }
+                    })
                 }
             }
         })
@@ -780,15 +843,25 @@ export class TabMasterManager {
      */
     loadTabs = async () => {
         this.disposeReactions()
+        const generation = this.loadGeneration
         this.hasLoaded = false
         this.tabsMap.clear()
         this.visibleTabsList = []
         this.hiddenTabsList = []
+        this.currentUsersFriends = []
+        this.friendsGameMap.clear()
+        this.friendsGameSetMap.clear()
+        this.userCollectionIds.clear()
         this.initReactions()
-        let settings = await PythonInterop.getTabs()
-        const profiles = await PythonInterop.getTabProfiles()
 
-        this.loadUserDataAsync()
+        this.loadUserDataAsync(generation)
+        const [initialSettings, profiles] = await Promise.all([
+            PythonInterop.getTabs(),
+            PythonInterop.getTabProfiles(),
+        ])
+        if (generation !== this.loadGeneration) return
+
+        let settings = initialSettings
         try {
             if (settings instanceof Error) {
                 throw new Error(`Error loading tab settings \n ${settings.message}`)
@@ -798,13 +871,14 @@ export class TabMasterManager {
             }
 
             if (!settings) {
-                PythonInterop.error(`Tabs were corrupted.`)
+                void PythonInterop.error(`Tabs were corrupted.`)
                 PythonInterop.toast(
                     "TabMaster Settings Couldn't Load",
                     'Tab settings did not follow the expected format and could not load'
                 )
                 this.invalidSettingsLoaded.isTrue = true
                 await this.invalidSettingsLoaded.waitForResetConfirmation
+                if (generation !== this.loadGeneration) return
                 const res = await PythonInterop.backupDefaultDir(AUTO_BACKUP_NAME)
                 if (res !== true) return LogController.raiseError("Couldn't backup settings")
                 settings = {}
@@ -812,7 +886,7 @@ export class TabMasterManager {
 
             this.tabProfileManager = new TabProfileManager(profiles)
             TabErrorController.validateSettingsOnLoad(
-                Object.keys(settings).length > 0 ? settings : defaultTabsSettings,
+                Object.keys(settings).length > 0 ? settings : getDefaultTabsSettings(),
                 this,
                 this.finishLoadingTabs.bind(this)
             )
@@ -833,10 +907,10 @@ export class TabMasterManager {
         const existingPositions: TabContainer[] = []
         const favoritesCollection = steamStores.collectionStore.GetCollection('favorite')
         const soundtracksCollection = steamStores.collectionStore.GetCollection('type-music')
-        this.userHasVisibleFavorites = favoritesCollection && favoritesCollection.visibleApps.length > 0
-        this.userHasVisibleSoundtracks = soundtracksCollection && soundtracksCollection.visibleApps.length > 0
-        let favoritesOriginalIndex = null
-        let soundtracksOriginalIndex = null
+        this.userHasVisibleFavorites = !!(favoritesCollection && favoritesCollection.visibleApps.length > 0)
+        this.userHasVisibleSoundtracks = !!(soundtracksCollection && soundtracksCollection.visibleApps.length > 0)
+        let favoritesOriginalIndex: number | null = null
+        let soundtracksOriginalIndex: number | null = null
 
         if (tabsSettings.Favorites && !this.userHasVisibleFavorites) {
             favoritesOriginalIndex = tabsSettings.Favorites.position
@@ -905,7 +979,7 @@ export class TabMasterManager {
         }
 
         existingPositions.forEach(tabContainer => visibleTabContainers.splice(tabContainer.position, 0, tabContainer))
-        this.visibleTabsList = visibleTabContainers.filter(elt => elt)
+        this.visibleTabsList = visibleTabContainers.filter(Boolean)
         this.visibleTabsList.forEach((tabContainer, i) => (tabContainer.position = i))
         this.hiddenTabsList = hiddenTabContainers
         this.hasLoaded = true
@@ -941,14 +1015,65 @@ export class TabMasterManager {
     }
 
     /**
+     * Collects app IDs belonging to currently locked protected tabs when `hideProtectedGames` is enabled.
+     */
+    getLockedHiddenAppIds(): ReadonlySet<number> | null {
+        if (!this.locks.ready || !this.locks.settings.hideProtectedGames) return null
+        const hiddenIds = new Set<number>()
+        const defaultTabCollectionIds: Record<string, string> = {
+            Favorites: 'favorite',
+            Installed: 'local-install',
+            DesktopApps: 'desk-desktop-apps',
+            Soundtracks: 'type-music',
+            AllGames: 'type-games',
+            GreatOnDeck: 'deck-verified',
+            ReadyToPlay: 'ready-to-play',
+        }
+
+        for (const tabId of this.locks.status.protected) {
+            if (!this.locks.isLocked(tabId)) continue
+            const tab = this.tabsMap.get(tabId)
+            if (!tab) continue
+            if (tab.filters) {
+                const customTab = tab as CustomTabContainer
+                if (customTab.collection.allApps === undefined) {
+                    customTab.buildCollection()
+                }
+                const apps = customTab.collection.allApps ?? []
+                for (let i = 0; i < apps.length; i++) {
+                    hiddenIds.add(apps[i].appid)
+                }
+            } else {
+                const colId = defaultTabCollectionIds[tab.id]
+                const col = colId ? steamStores.collectionStore.GetCollection(colId) : undefined
+                const apps = col?.allApps ?? []
+                for (let i = 0; i < apps.length; i++) {
+                    hiddenIds.add(apps[i].appid)
+                }
+            }
+        }
+
+        return hiddenIds.size > 0 ? hiddenIds : null
+    }
+
+    /**
      * Gets the list of the user's friends who own an app.
      * @param appid The id of the app.
      * @returns A list of ids of friends who own this app.
      */
     getFriendsWhoOwn(appid: number): number[] {
-        return Array.from(this.friendsGameMap.entries())
-            .filter(([, ownedGames]) => ownedGames.includes(appid))
-            .map(([friendId]) => friendId)
+        const owners: number[] = []
+        this.friendsGameSetMap.forEach((ownedGames, friendId) => {
+            if (ownedGames.has(appid)) owners.push(friendId)
+        })
+        return owners
+    }
+
+    /**
+     * Gets the Set of app IDs owned by a specific friend for O(1) lookups.
+     */
+    getFriendOwnedGamesSet(friendId: number): ReadonlySet<number> | undefined {
+        return this.friendsGameSetMap.get(friendId)
     }
 
     /**
@@ -970,6 +1095,7 @@ export class TabMasterManager {
                       categoriesToInclude: (tabContainer as CustomTabContainer).categoriesToInclude,
                       autoHide: (tabContainer as CustomTabContainer).autoHide,
                       visibleToOthers: (tabContainer as CustomTabContainer).visibleToOthers,
+                      displayAsCollection: (tabContainer as CustomTabContainer).displayAsCollection,
                       sortByOverride: (tabContainer as CustomTabContainer).sortByOverride,
                       flattenGroups: (tabContainer as CustomTabContainer).flattenGroups,
                   }
@@ -977,22 +1103,9 @@ export class TabMasterManager {
 
             allTabsSettings[tabContainer.id] = tabSettings
         })
-        PythonInterop.setTabs(allTabsSettings)
+        void PythonInterop.setTabs(allTabsSettings)
     }
 
-    /**
-     * Creates a new tab container from the provided tab data.
-     * @param tabId The id of the tab.
-     * @param title The title of the tab.
-     * @param position The position of the tab.
-     * @param filterSettingsList The tab's filters.
-     * @param categoriesToInclude A bit field of which categories should be included in the tab.
-     * @param autoHide Whether or not the tab should automatically be hidden if it's collection is empty.
-     * @param visibleToOthers Whether or not the tab can be added by other users.
-     * @param sortByOverride The eSortBy number to force use for sorting. -1 ignores override.
-     * @param flattenGroups Whether to show the sorted apps in one grid instead of one per group.
-     * @returns A tab container for this tab.
-     */
     private addCustomTabContainer(
         tabId: string,
         title: string,
@@ -1023,18 +1136,13 @@ export class TabMasterManager {
         return tabContainer
     }
 
-    /**
-     * Creates a new tab container for each of the default tabs.
-     * @param defaultTabSettings The default tabs.
-     * @returns Tab containers for all of the default tabs.
-     */
     private addDefaultTabContainer(defaultTabSettings: TabContainer) {
         this.tabsMap.set(defaultTabSettings.id, defaultTabSettings)
         return defaultTabSettings
     }
 
     /**
-     * Rebuilds the library tab list.
+     * Rebuilds the library tab list, compacting any sparse positions.
      */
     private rebuildTabLists() {
         const visibleTabContainers: TabContainer[] = []
@@ -1044,7 +1152,8 @@ export class TabMasterManager {
                 ? (visibleTabContainers[tabContainer.position] = tabContainer)
                 : hiddenTabContainers.push(tabContainer)
         })
-        this.visibleTabsList = visibleTabContainers
+        this.visibleTabsList = visibleTabContainers.filter(Boolean)
+        this.visibleTabsList.forEach((tabContainer, i) => (tabContainer.position = i))
         this.hiddenTabsList = hiddenTabContainers
     }
 
@@ -1060,6 +1169,7 @@ export class TabMasterManager {
      * Dispatches event to update context provider and rerenders library component.
      */
     private update() {
+        this.revision++
         this.eventBus.dispatchEvent(new Event('stateUpdate'))
         this.rerenderLibrary()
     }

@@ -6,7 +6,8 @@ import { canEditDefaultTab, showModalEditDefaultTab } from '../modals/EditDefaul
 import { DestructiveModal } from '../generic/DestructiveModal'
 import { showAddCollectionModal } from '../modals/AddCollectionModal'
 import { TabLockMenu } from '../locks/TabLockMenu'
-import { useTabLocks } from '../locks/PinScreen'
+import { requireParentalUnlock, showTabPin, useTabLocks } from '../locks/PinScreen'
+import { PythonInterop } from '@lib'
 import { trans_string as t } from '@utils'
 import { TabContainer } from '@types'
 
@@ -20,10 +21,48 @@ interface TabActionsContextMenuProps {
  */
 export const TabActionsContextMenu = ({ tabContainer, tabMasterManager }: TabActionsContextMenuProps) => {
     const locks = useTabLocks(tabMasterManager.locks)
-    const lockMenu = <TabLockMenu locks={locks} id={tabContainer.id} title={tabContainer.title} />
+    const lockMenu = (
+        <TabLockMenu locks={locks} id={tabContainer.id} title={tabContainer.title} closeSideMenusOnUnlock />
+    )
     if (locks.isLocked(tabContainer.id)) return <Menu label='Locked tab'>{lockMenu}</Menu>
+    if (locks.isParentalLocked()) {
+        return (
+            <Menu label={t('LABEL_TAB_ACTIONS', 'Actions')}>
+                {lockMenu}
+                <MenuItem onSelected={() => showTabPin(locks, 'parental', '', 'Unlock TabMaster Editing')}>
+                    Unlock tab editing
+                </MenuItem>
+            </Menu>
+        )
+    }
+    const handleExportTab = async () => {
+        if (!tabContainer.filters) return
+        const customTab = tabContainer as CustomTabContainer
+        const folder = await PythonInterop.openFolder()
+        if (folder instanceof Error) return
+        const exported = await PythonInterop.exportTab(folder, {
+            id: customTab.id,
+            title: customTab.title,
+            position: customTab.position,
+            filters: customTab.filters,
+            filtersMode: customTab.filtersMode,
+            categoriesToInclude: customTab.categoriesToInclude,
+            autoHide: customTab.autoHide,
+            visibleToOthers: customTab.visibleToOthers,
+            displayAsCollection: customTab.displayAsCollection,
+            sortByOverride: customTab.sortByOverride,
+            flattenGroups: customTab.flattenGroups,
+        })
+        if (exported === true) {
+            PythonInterop.toast('Tab Exported', `Exported "${customTab.title}".`)
+        } else {
+            PythonInterop.toast('Export Failed', `Could not export "${customTab.title}".`)
+        }
+    }
     const menuItems = [
-        <MenuItem onSelected={() => tabMasterManager.hideTab(tabContainer.id)}>{t('LABEL_HIDE_TAB', 'Hide')}</MenuItem>,
+        <MenuItem onSelected={() => requireParentalUnlock(locks, () => tabMasterManager.hideTab(tabContainer.id))}>
+            {t('LABEL_HIDE_TAB', 'Hide')}
+        </MenuItem>,
     ]
 
     if (canEditDefaultTab(tabContainer)) {
@@ -35,6 +74,10 @@ export const TabActionsContextMenu = ({ tabContainer, tabMasterManager }: TabAct
     }
 
     if (tabContainer.filters) {
+        menuItems.unshift(
+            <MenuItem onSelected={() => void handleExportTab()}>Export Tab</MenuItem>
+        )
+
         menuItems.unshift(
             <MenuItem
                 onClick={() => {

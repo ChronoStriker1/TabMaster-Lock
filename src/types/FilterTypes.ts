@@ -17,6 +17,7 @@ export type FilterType =
     | 'frame compatibility'
     | 'review score'
     | 'time played'
+    | 'recent playtime'
     | 'size on disk'
     | 'release date'
     | 'purchase date'
@@ -54,7 +55,7 @@ export type CollectionFilterParams = {
     collection?: SteamCollection['id']
 }
 export type InstalledFilterParams = { installed: boolean }
-export type RegexFilterParams = { regex: string }
+export type RegexFilterParams = { regex: string; caseInsensitive?: boolean }
 export type FriendsFilterParams = { friends: number[]; mode: LogicalMode }
 export type TagsFilterParams = { tags: number[]; mode: LogicalMode }
 export type WhitelistFilterParams = { games: number[] }
@@ -123,7 +124,7 @@ export type FilterParams<T extends FilterType> = T extends 'collection'
                             ? FrameCompatFilterParams
                             : T extends 'review score'
                               ? ReviewScoreFilterParams
-                              : T extends 'time played'
+                              : T extends 'time played' | 'recent playtime'
                                 ? TimePlayedFilterParams
                                 : T extends 'size on disk'
                                   ? SizeOnDiskFilterParams

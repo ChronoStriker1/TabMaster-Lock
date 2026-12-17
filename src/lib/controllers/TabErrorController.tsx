@@ -34,7 +34,7 @@ export class TabErrorController {
         validationSet.forEach(item => {
             const tabContainer = tabsMap.get(item.tabId)
             if (tabContainer && tabContainer.filters) {
-                if (!Object.keys(tabContainer)) tabContainer.visibleToOthers = false
+                if (tabContainer.visibleToOthers === undefined) tabContainer.visibleToOthers = false
                 tabsSettings[item.tabId] = tabContainer
             }
         })
@@ -97,6 +97,7 @@ export class TabErrorController {
      */
     private static checkForBrokenFilters(tabsSettings: TabSettingsDictionary): Map<string, FilterErrorEntry[]> {
         const tabsToFix = new Map<string, FilterErrorEntry[]>()
+        const labels = FilterLabels()
 
         for (const [id, tabSetting] of Object.entries(tabsSettings)) {
             if (tabSetting.filters) {
@@ -113,7 +114,7 @@ export class TabErrorController {
                                 t(
                                     'MESSAGE_FILTER_NOT_VALID',
                                     `Filter "{filter.type}" cannot be validated. It has likely been removed.`
-                                ).replace('{filter.type}', FilterLabels()[filter.type as FilterType]),
+                                ).replace('{filter.type}', labels[filter.type as FilterType] ?? filter.type),
                             ],
                         })
                     } else if (!filterValidated.passed) {
@@ -212,5 +213,13 @@ export class TabErrorController {
         if (this.validationLock) return
 
         this.processQueue(tabMasterManager)
+    }
+
+    /**
+     * Resets queued validation state on plugin dismount/reload.
+     */
+    static reset() {
+        this.validationQueue = []
+        this.validationLock = true
     }
 }
