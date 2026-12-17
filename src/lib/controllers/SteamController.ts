@@ -1,5 +1,6 @@
+import { LoginState, LoginResult, Unregisterer, TagResponse } from '@types'
 import { sleepManager } from '../SleepManager'
-import { waitForCondition } from '../Utils'
+import { waitForCondition } from '@utils'
 import { LogController } from './LogController'
 
 /**
@@ -107,7 +108,7 @@ export class SteamController {
     registerForOnResumeFromSuspend(callback: () => void): Unregisterer {
         const register =
             SteamClient.System.RegisterForOnResumeFromSuspend?.bind(SteamClient.System) ??
-            sleepManager?.RegisterForNotifyResumeFromSuspend
+            sleepManager?.RegisterForNotifyResumeFromSuspend.bind(sleepManager)
         if (!register) {
             LogController.raiseError("Couldn't find resume from suspend registerer")
             return { unregister: () => {} }

@@ -1,5 +1,5 @@
-import { FilterType, TabFilterSettings } from '../components/filters/Filters'
-import { IncludeCategories } from '../lib/Utils'
+import { FilterType, LogicalMode, SteamPlatform, TabFilterSettings } from '@types'
+import { IncludeCategories } from '@utils'
 
 type TabPreset = {
     filters: TabFilterSettings<FilterType>[]
@@ -16,6 +16,20 @@ const presetDefines = {
             filters: [{ type: 'collection', inverted: false, params: { id: collectionId, name: collectionName } }],
             filtersMode: 'and',
             categoriesToInclude: include,
+        }
+    },
+
+    'local collection': (localCollectionId: string, localCollectionName: string) => {
+        return {
+            filters: [
+                {
+                    type: 'local collection',
+                    inverted: false,
+                    params: { id: localCollectionId, name: localCollectionName },
+                },
+            ],
+            filtersMode: 'and',
+            categoriesToInclude: IncludeCategories.games,
         }
     },
 
@@ -41,6 +55,30 @@ const presetDefines = {
     'deck compatibility': (compat: number) => {
         return {
             filters: [{ type: 'deck compatibility', inverted: false, params: { category: compat } }],
+            filtersMode: 'and',
+            categoriesToInclude: IncludeCategories.games,
+        }
+    },
+
+    'steamos compatibility': (compat: number) => {
+        return {
+            filters: [{ type: 'steamos compatibility', inverted: false, params: { category: compat } }],
+            filtersMode: 'and',
+            categoriesToInclude: IncludeCategories.games,
+        }
+    },
+
+    'machine compatibility': (compat: number) => {
+        return {
+            filters: [{ type: 'machine compatibility', inverted: false, params: { category: compat } }],
+            filtersMode: 'and',
+            categoriesToInclude: IncludeCategories.games,
+        }
+    },
+
+    'frame compatibility': (compat: number) => {
+        return {
+            filters: [{ type: 'frame compatibility', inverted: false, params: { category: compat } }],
             filtersMode: 'and',
             categoriesToInclude: IncludeCategories.games,
         }
@@ -86,7 +124,7 @@ const presetDefines = {
 }
 
 export type PresetName = keyof typeof presetDefines
-export type PresetOptions<Name extends keyof typeof presetDefines> = Parameters<(typeof presetDefines)[Name]>
+export type PresetOptions<Name extends PresetName> = Parameters<(typeof presetDefines)[Name]>
 
 export const presetKeys = Object.keys(presetDefines) as PresetName[]
 

@@ -2,10 +2,11 @@ import { ConfirmModal, showModal } from '@decky/ui'
 import { PythonInterop } from './PythonInterop'
 import { SteamController } from './SteamController'
 import { LogController } from './LogController'
-import { TabMasterManager } from '../../state/TabMasterManager'
-import { getCurrentUserId } from '../Utils'
+import { TabMasterManager } from '@state'
+import { getCurrentUserId } from '@utils'
 import { DestructiveModal } from '../../components/generic/DestructiveModal'
 import { reaction } from '../mobx'
+import { Unregisterer } from '@types'
 
 function showMigrationModal(okCallback: () => Promise<void>, cancelCallback: () => Promise<void>) {
     showModal(
@@ -42,8 +43,6 @@ function showDiscardConfirm(okCallback: () => Promise<void>, onCancel: () => Pro
  * Main controller class for the plugin.
  */
 export class PluginController {
-    // @ts-ignore
-    private static server: ServerAPI
     private static tabMasterManager: TabMasterManager
 
     private static steamController: SteamController
@@ -55,7 +54,6 @@ export class PluginController {
 
     /**
      * Sets the plugin's serverAPI.
-     * @param server The serverAPI to use.
      */
     static setup(tabMasterManager: TabMasterManager): void {
         this.isDismounted = false

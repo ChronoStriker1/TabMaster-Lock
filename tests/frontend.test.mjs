@@ -171,3 +171,34 @@ test('tab screens report the active tab without relocking during unmount', () =>
     LockedTab({ locks, id: 'other', title: 'Other' })
     assert.deepEqual(activeIds, ['private', 'other'])
 })
+
+test('Steam resume registration resolves through Decky 4 or legacy exports', () => {
+    const manager = { RegisterForNotifyResumeFromSuspend() {} }
+    const lookup = matches => [{ RegisterForNotifyResumeFromSuspend: true }, manager].find(matches)
+    for (const ui of [
+        { findVar: lookup, findModuleExport: () => assert.fail('unexpected fallback') },
+        { findVar: () => undefined, findModuleExport: lookup },
+        { findModuleExport: lookup },
+    ]) {
+        const finder = loadTs('src/lib/findSteamExport.ts', { '@decky/ui': ui })
+        const { sleepManager } = loadTs('src/lib/SleepManager.ts', { './findSteamExport': finder })
+        assert.equal(sleepManager, manager)
+    }
+})
+
+test('Steam collection dialog and sorting hook match both bundle quote styles', () => {
+    for (const quote of ['"', '`']) {
+        let called = false
+        const dialog = () => { called = true }
+        dialog.toString = () => `function dialog(){translate(${quote}#GameAction_NewCollectionDialogTitle${quote})}`
+        const sorting = () => {}
+        sorting.toString = () => `function sort(){setItem(${quote}AppGridDisplaySettings${quote},v);return {showSortingContextMenu}}`
+        const finder = { findSteamExport: matches => [null, {}, sorting, dialog].find(matches) }
+        const { useSortingHook } = loadTs('src/hooks/useSortingHook.tsx', { '../lib/findSteamExport': finder })
+        assert.equal(useSortingHook, sorting)
+        const { showAddCollectionModal } = loadTs('src/components/modals/AddCollectionModal.tsx',
+            { '../../lib/findSteamExport': finder }, { window: {} })
+        showAddCollectionModal([])
+        assert.equal(called, true)
+    }
+})

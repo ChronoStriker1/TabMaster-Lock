@@ -1,9 +1,8 @@
-import { findModuleExport } from '@decky/ui'
+import { findSteamExport } from '../lib/findSteamExport'
 
-export const useSortingHook = findModuleExport(modExport => {
-    if (modExport?.toString().includes('setItem("AppGridDisplaySettings"')) return modExport
-}) as () => {
+export const useSortingHook = findSteamExport<() => {
     eSortBy: number
-    setSortBy: (e: any) => void
-    showSortingContextMenu: (e: any) => void
-}
+    setSortBy: (sort: number) => void
+    showSortingContextMenu: (event: Event) => void
+}>(value => typeof value === 'function' && value.toString().includes('AppGridDisplaySettings') &&
+    value.toString().includes('showSortingContextMenu'))

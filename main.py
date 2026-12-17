@@ -308,6 +308,32 @@ class Plugin:
     log(f"Got tabs {tabs}")
     return tabs or {}
   
+  async def get_tag_overrides(self) -> dict[str, dict] | None:
+    """
+    Waits until tag_overrides are loaded, then returns the tag_overrides
+
+    :return: The tag_overrides
+    """
+    while Plugin.users_dict is None:
+      await asyncio.sleep(0.1)
+    
+    tag_overrides = Plugin.users_dict[Plugin.user_id].get("tag_overrides", {})
+    log(f"Got tag_overrides {tag_overrides}")
+    return tag_overrides or {}
+
+  async def get_local_collections(self) -> dict[str, dict] | None:
+    """
+    Waits until local_collections are loaded, then returns the local_collections
+
+    :return: The local_collections
+    """
+    while Plugin.users_dict is None:
+      await asyncio.sleep(0.1)
+
+    local_collections = Plugin.users_dict[Plugin.user_id].get("local_collections", {})
+    log(f"Got {len(local_collections)} local_collections")
+    return local_collections or {}
+
   async def get_shared_tabs(self) -> dict[str, dict] | None:
     """
     Waits until tabs are loaded, then returns the tabs that are available from other users
@@ -393,6 +419,20 @@ class Plugin:
       return
     
     Plugin.users_dict[Plugin.user_id]["tabs"] = tabs
+    await Plugin.set_setting(self, "usersDict", Plugin.users_dict)
+    
+  async def set_tag_overrides(self, tag_overrides: dict[str, dict]):
+    if not self.save_on_shutdown:
+      return
+    
+    Plugin.users_dict[Plugin.user_id]["tag_overrides"] = tag_overrides
+    await Plugin.set_setting(self, "usersDict", Plugin.users_dict)
+
+  async def set_local_collections(self, local_collections: dict[str, dict]):
+    if not self.save_on_shutdown:
+      return
+
+    Plugin.users_dict[Plugin.user_id]["local_collections"] = local_collections
     await Plugin.set_setting(self, "usersDict", Plugin.users_dict)
 
   async def set_tags(self, tags: list[dict]):

@@ -35,3 +35,7 @@ Record SteamOS version, Steam client channel/build, Decky version, and the ZIP v
 13. Unlock a protected tab, open a game's page from it, and return to the tab. Confirm it remains unlocked. Then switch to a different library tab and return; it must require the PIN again.
 
 Do not put actual PINs, lock store contents, account credentials, or unredacted request traces in test reports.
+
+## BC250 compatibility check, December 17, 2026
+
+TabMaster Lock 0.2.0 incorporates TabMaster 3.2.0. With Decky 4.0.0 in Steam Big Picture, the plugin loaded all 11 visible tabs and retained both existing protected tabs. Selecting each protected tab showed the lock screen. Opening and canceling the PIN dialog left both tabs locked. No PIN was entered. Physical controller input and suspend/resume were outside this check.

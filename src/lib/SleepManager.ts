@@ -1,9 +1,11 @@
-import { findModuleExport } from '@decky/ui'
+import { findSteamExport } from './findSteamExport'
+import type { Unregisterer } from '@types'
 
 interface SleepManager {
     RegisterForNotifyResumeFromSuspend: (cb: () => void) => Unregisterer
 }
 
-export const sleepManager = findModuleExport(modExport => {
-    if (modExport?.RegisterForNotifyResumeFromSuspend) return modExport
-}) as SleepManager | undefined
+export const sleepManager = findSteamExport<SleepManager>(value =>
+    typeof value === 'object' && value !== null && 'RegisterForNotifyResumeFromSuspend' in value &&
+    typeof value.RegisterForNotifyResumeFromSuspend === 'function'
+)

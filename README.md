@@ -82,7 +82,7 @@ The PIN screen displays each digit's controller mapping. **Menu/Start** erases a
 
 ## Limitations and recovery
 
-**Experimental:** tested with Decky 3.2.8. Tab locking, wrong/correct PIN handling, restart persistence, automatic relocking on tab changes, and menu layout have been exercised on a Steam Deck. Physical controller input and actual suspend/resume still need acceptance testing. See the [device test report](docs/DEVICE-TESTING.md).
+**Experimental.** Version 0.2.0 loaded on Decky 4.0.0 with the existing protected tabs locked. Earlier Steam Deck checks used Decky 3.2.8. Tab locking, wrong/correct PIN handling, restart persistence, automatic relocking on tab changes, and menu layout have been exercised on a Steam Deck. Physical controller input and actual suspend/resume still need acceptance testing. See the [device test report](docs/DEVICE-TESTING.md).
 
 Disabling Decky or this plugin bypasses protection. Games are not encrypted or prevented from launching elsewhere. Steam updates can break the private UI hooks inherited from TabMaster.
 
@@ -94,7 +94,7 @@ Disabling Decky or this plugin bypasses protection. Games are not encrypted or p
 
 ## Build from Git
 
-For development or unreleased changes, build on a computer with Git, Node.js 22+, pnpm 9.15.9, and Python 3.10+. Building from Git is optional; normal installation only needs the release ZIP.
+For development or unreleased changes, build on a computer with Git, Node.js 22.12+, pnpm 9.15.9, and Python 3.10+. Building from Git is optional; normal installation only needs the release ZIP.
 
 ```sh
 git clone https://github.com/ChronoStriker1/TabMaster-Lock.git
@@ -105,10 +105,10 @@ pnpm test
 pnpm package
 ```
 
-Copy `artifacts/TabMaster-Lock_v0.1.1.zip` to your Deck and install it through Decky's **Install Plugin from ZIP File** option. A plain Git clone is not an installable plugin because it does not contain the built frontend.
+Copy `artifacts/TabMaster-Lock_v0.2.0.zip` to your Deck and install it through Decky's **Install Plugin from ZIP File** option. A plain Git clone is not an installable plugin because it does not contain the built frontend.
 
 ## Credits and contributing
 
-Fork maintained by **ChronoStriker1**, based on TabMaster 2.16.2 ([upstream commit](https://github.com/Tormak9970/TabMaster/commit/cd01770a80a37e0692e76ad8083719c15205f5d9)). Original history and credits are preserved. Thanks to **Travis Lane (Tormak), Jesse Bofill, and Kernel Panic** for TabMaster.
+Fork maintained by **ChronoStriker1**, based on TabMaster 3.2.0 ([upstream commit](https://github.com/Tormak9970/TabMaster/commit/345f6b48d23e6f5fd10f540dae47938f9131fd3b)). Original history and credits are preserved. Thanks to **Travis Lane (Tormak), Jesse Bofill, and Kernel Panic** for TabMaster.
 
 Tab customization, filters, profiles, and related documentation remain available in the plugin's Docs screen and the [upstream project](https://github.com/Tormak9970/TabMaster). See [Contributing.md](Contributing.md) for contribution guidance and [LICENSE](LICENSE) for the GNU GPL v3 terms. Retain applicable upstream and third-party license notices.

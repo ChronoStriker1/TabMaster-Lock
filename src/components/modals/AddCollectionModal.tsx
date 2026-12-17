@@ -1,7 +1,8 @@
-import { findModuleExport } from '@decky/ui'
+import { findSteamExport } from '../../lib/findSteamExport'
+import type { SteamAppOverview } from '@types'
 
-const AddCollectionModal = findModuleExport(modExport => {
-    if (modExport?.toString().includes('"#GameAction_NewCollectionDialogTitle"')) return modExport
-}) as (window: Window, apps: SteamAppOverview[], unkStr: string) => void
+const AddCollectionModal = findSteamExport<(window: Window, apps: SteamAppOverview[], tag: string) => void>(
+    value => typeof value === 'function' && value.toString().includes('#GameAction_NewCollectionDialogTitle')
+)
 
-export const showAddCollectionModal = (apps: SteamAppOverview[]) => AddCollectionModal(window, apps, 'context-menu')
+export const showAddCollectionModal = (apps: SteamAppOverview[]) => AddCollectionModal?.(window, apps, 'context-menu')
