@@ -439,7 +439,7 @@ test('updateTabCollection skips Steam Save when collection apps are unchanged', 
     assert.equal(saves, 0)
 })
 
-test('stealth mode hides locked tabs, unlocks from plugin without re-prompting, and relocks/hides on game launch or leaving tab', async () => {
+test('stealth mode hides locked tabs, unlocks from plugin without re-prompting, and relocks on leaving the tab', async () => {
     const stealthLocked = {
         configured: true,
         protected: ['secret'],
@@ -478,14 +478,46 @@ test('stealth mode hides locked tabs, unlocks from plugin without re-prompting, 
     locks.activateTab('AllGames')
     assert.equal(locks.isLocked('secret'), true)
     assert.equal(locks.isHiddenFromLibrary('secret'), true)
-
-    // Unlock again and start a game -> immediately locks & re-hides 'secret'
-    await locks.authenticate('unlock', 'secret', '')
-    assert.equal(locks.isHiddenFromLibrary('secret'), false)
-    locks.onGameLaunched()
-    assert.equal(locks.isLocked('secret'), true)
-    assert.equal(locks.isHiddenFromLibrary('secret'), true)
 })
+
+for (const hideLockedTabs of [false, true]) {
+    test(`switching tabs can leave a protected tab unlocked with hideLockedTabs=${hideLockedTabs}`, async () => {
+        const settings = { hideLockedTabs, lockOnTabSwitch: false, lockOnGameExit: true }
+        const locks = controller(async route => route === 'authenticate_tab'
+            ? { ok: true, status: { ...unlocked, settings } }
+            : { ...locked, settings })
+        await locks.load('account-a')
+        await locks.authenticate('unlock', 'private', '')
+        locks.activateTab('private')
+        locks.activateTab('AllGames')
+        locks.activateTab('Installed')
+        locks.activateTab('private')
+        assert.equal(locks.isLocked('private'), false)
+        assert.equal(locks.isHiddenFromLibrary('private'), false)
+        locks.onGameExited()
+        assert.equal(locks.isLocked('private'), true)
+    })
+}
+
+for (const [lockOnGameLaunch, lockOnGameExit] of [[false, false], [true, false], [false, true], [true, true]]) {
+    test(`hidden tabs respect launch=${lockOnGameLaunch} and exit=${lockOnGameExit} independently`, async () => {
+        const settings = { hideLockedTabs: true, lockOnGameLaunch, lockOnGameExit }
+        const locks = controller(async route => {
+            if (route === 'authenticate_tab') return { ok: true, status: { ...unlocked, settings } }
+            return { ...locked, settings }
+        })
+        await locks.load('account-a')
+        await locks.authenticate('unlock', 'private', '')
+        assert.equal(locks.isHiddenFromLibrary('private'), false)
+        locks.onGameLaunched()
+        assert.equal(locks.isHiddenFromLibrary('private'), lockOnGameLaunch)
+
+        if (lockOnGameLaunch) await locks.authenticate('unlock', 'private', '')
+        assert.equal(locks.isHiddenFromLibrary('private'), false)
+        locks.onGameExited()
+        assert.equal(locks.isHiddenFromLibrary('private'), lockOnGameExit)
+    })
+}
 
 test('parental mode, game exit relock, and createFilteredCollectionView work cleanly', async () => {
     const status = {
@@ -552,4 +584,100 @@ test('case-insensitive regex and recent playtime filters compile and evaluate ac
     const recent2h = Filter.compile({ type: 'recent playtime', inverted: false, params: { timeThreshold: 2, condition: 'above', units: 'hours' } }, {})
     assert.equal(recent2h(app), true)
     assert.equal(recent2h(unplayed), false)
+})
+
+test('Back offers to save lock settings and reopening shows the PIN-confirmed choices', async () => {
+    let saved
+    const locks = controller(async (route, user, action, tab, pin, newPin, settings) => {
+        if (route === 'lock_tabs') return { ...locked, settings: saved }
+        assert.equal(action, 'settings')
+        saved = settings
+        return { ok: true, status: { ...locked, settings } }
+    })
+    await locks.load('account-a')
+    let modal, request, index
+    const state = []
+    const { showTabLockSettings } = loadTs('src/components/locks/TabLockSettingsModal.tsx', {
+        '@decky/ui': { showModal: element => { modal = element } },
+        react: { useState(initial) {
+            const i = index++
+            if (!(i in state)) state[i] = typeof initial === 'function' ? initial() : initial
+            return [state[i], value => { state[i] = typeof value === 'function' ? value(state[i]) : value }]
+        } },
+        '../generic/DestructiveModal': {},
+        './PinScreen': { useTabLocks() {}, showTabPin: (...args) => { request = args } },
+    }, { window: { SP_REACT: { createElement: (type, props, ...children) => ({ type, props, children }) } } })
+    const render = () => {
+        index = 0
+        return modal.type({ ...modal.props, closeModal: () => { state.length = 0 } })
+    }
+    const field = label => render().children[0].children.find(item => item.props.label === label).props
+    showTabLockSettings(locks)
+    field('Hide locked tabs from Library').onChange(true)
+    assert.equal(field('Lock when switching tabs').checked, true)
+    field('Lock when switching tabs').onChange(false)
+    field('Lock when exiting a game').onChange(true)
+    field('Auto-lock after inactivity').onChange({ data: 15 })
+    render().props.onCancel()
+    assert.equal(render().props.strTitle, 'Save changes to tab locks?')
+    assert.equal(saved, undefined)
+    render().props.onOK()
+    const [, action, tab, , options] = request
+    assert.equal(await locks.authenticate(action, tab, '', undefined, options.lockSettings), null)
+    options.onSuccess()
+    await locks.load('account-a')
+    showTabLockSettings(locks)
+    assert.equal(field('Hide locked tabs from Library').checked, true)
+    assert.equal(field('Lock when launching a game').checked, false)
+    assert.ok(!field('Lock when launching a game').disabled)
+    assert.equal(field('Lock when switching tabs').checked, false)
+    assert.equal(field('Lock when exiting a game').checked, true)
+    assert.equal(field('Auto-lock after inactivity').selectedOption, 15)
+    assert.equal(render().props.bOKDisabled, true)
+})
+
+test('Library tab bar omits hidden titles until plugin unlock, including when every tab is locked', async () => {
+    const settings = { hideLockedTabs: true }
+    const locks = controller(async route => route === 'authenticate_tab'
+        ? { ok: true, status: { ...unlocked, settings } }
+        : { ...locked, settings })
+    await locks.load('account-a')
+    const visibleTabsList = [{ id: 'AllGames', title: 'All Games' }, { id: 'private', title: 'Private' }]
+    const manager = {
+        locks, hasSettingsLoaded: true, getTabs: () => ({ visibleTabsList }), getLockedHiddenAppIds: () => null,
+    }
+    const hooks = { useMemo: fn => fn() }
+    const react = {
+        createElement: (type, props) => ({ type, props }),
+        __SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED: { ReactCurrentDispatcher: { current: hooks } },
+    }
+    const { patchLibrary } = loadTs('src/patches/LibraryPatch.tsx', {
+        '@decky/ui': {
+            afterPatch(target, key, fn) {
+                const original = target[key]
+                target[key] = (...args) => fn(args, original(...args))
+            },
+            replacePatch(target, key, fn) { target[key] = (...args) => fn(args) },
+            wrapReactType() {},
+            findInReactTree: () => ({ type: 'grid' }),
+        },
+        react: { useRef: current => ({ current }), useState: () => [0], useEffect() {} },
+        '@lib': { MicroSDeckInterop: { isInstallOk: () => false } },
+        '@utils': { addPatch: (path, patch) => patch },
+        '../components/context-menus/LibraryMenu': {},
+        '../components/locks/PinScreen': { useTabLocks: value => value },
+    }, { window: { SP_REACT: react } })
+    const original = visibleTabsList.map(tab => ({ ...tab, content: { type: {} } }))
+    const memo = { type: () => hooks.useMemo(() => original, [{ Matches() {} }]) }
+    const route = patchLibrary(manager)({ children: { type: () => ({ type: () => ({ type: memo }) }) } })
+    const inner = route.children.type().type()
+    const titles = () => Array.from(inner.type.type(), tab => tab.title)
+    assert.deepEqual(titles(), ['All Games'])
+    assert.equal(visibleTabsList.length, 2)
+    await locks.authenticate('unlock', 'private', '')
+    assert.deepEqual(titles(), ['All Games', 'Private'])
+    await locks.lock()
+    assert.deepEqual(titles(), ['All Games'])
+    visibleTabsList.shift()
+    assert.deepEqual(titles(), ['Library'])
 })

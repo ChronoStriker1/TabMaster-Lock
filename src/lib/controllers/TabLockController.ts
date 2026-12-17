@@ -4,6 +4,7 @@ import { sensitiveCall } from './SensitiveCall'
 export interface LockSettings {
     hideLockedTabs: boolean
     hideProtectedGames: boolean
+    lockOnTabSwitch: boolean
     lockOnGameLaunch: boolean
     lockOnGameExit: boolean
     autoLockMinutes: number
@@ -13,6 +14,7 @@ export interface LockSettings {
 export const DEFAULT_LOCK_SETTINGS: LockSettings = {
     hideLockedTabs: false,
     hideProtectedGames: false,
+    lockOnTabSwitch: true,
     lockOnGameLaunch: false,
     lockOnGameExit: false,
     autoLockMinutes: 0,
@@ -211,6 +213,7 @@ export class TabLockController {
         const previousTabId = this.activeTabId
         this.activeTabId = tabId
         this.touchActivity()
+        if (!this.settings.lockOnTabSwitch) return
 
         if (this.isProtected(tabId) && !this.isLocked(tabId)) {
             this.visitedUnlocked.add(tabId)
@@ -234,7 +237,7 @@ export class TabLockController {
     /** Called when a Steam game starts running. */
     onGameLaunched() {
         if (this.unlockedSet.size === 0) return
-        if (this.status.settings.hideLockedTabs || this.status.settings.lockOnGameLaunch) {
+        if (this.status.settings.lockOnGameLaunch) {
             void this.lock()
         }
     }

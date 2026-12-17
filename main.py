@@ -31,6 +31,7 @@ _PIN_RE = re.compile(r"[0-9]{6}")
 DEFAULT_LOCK_SETTINGS = {
   "hideLockedTabs": False,
   "hideProtectedGames": False,
+  "lockOnTabSwitch": True,
   "lockOnGameLaunch": False,
   "lockOnGameExit": False,
   "autoLockMinutes": 0,

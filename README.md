@@ -65,8 +65,8 @@ If the menu already shows **Unlock with PIN** or **Lock tab now**, that tab alre
 
 1. Visit the protected tab and select **Unlock tab**.
 2. Enter your plugin PIN to reveal its games.
-3. Open a game from that tab, then return to its library tab. It should remain unlocked.
-4. Switch to a different library tab, then return. The protected tab should be locked again and ask for the PIN.
+3. Open a game’s details page from that tab, then return to its library tab. It should remain unlocked.
+4. Switch to a different library tab, then return. With **Lock when switching tabs** enabled, the protected tab should be locked again and ask for the PIN.
 
 One PIN is used per Steam account, but each protected tab unlocks independently. Custom and built-in tabs can be protected. While locked, a tab's game grid, count, and edit/duplicate/snapshot actions are unavailable.
 
@@ -75,6 +75,10 @@ The PIN screen displays each digit's controller mapping. **Menu/Start** erases a
 ### Manage protection
 
 - **Lock tab now** relocks one tab; **Lock all protected tabs** in Decky relocks them all.
+- In **Lock Settings & PIN**, select **Save with PIN** and enter your PIN to keep changes for this Steam account. Back prompts you to save, keep editing, or discard pending changes.
+- **Hide locked tabs from Library** removes locked tabs from the top of the Library. Use **Unlock & Show** in the plugin menu to reveal a tab until it relocks.
+- **Lock when switching tabs** is on by default. Turn it off to keep unlocked tabs visible while browsing other tabs. Other lock triggers still apply.
+- In **Tab Lock Settings**, choose whether to lock when launching a game, exiting a game, both, or neither. Both options default to off. If you previously relied on **Hide locked tabs from Library** to lock on launch, enable **Lock when launching a game**.
 - **Change PIN** requires the current PIN and relocks every protected tab.
 - Removing protection also requires the current PIN, even if the tab is already unlocked.
 - Tabs also relock on plugin reload, Steam account changes, suspend/resume, and activation of Steam's device lock screen. Merely opening a game page and returning to the same tab does not relock it.

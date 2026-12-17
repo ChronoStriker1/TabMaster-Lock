@@ -15,12 +15,20 @@ const AUTO_LOCK_OPTIONS = [
 function TabLockSettingsModal({ locks, closeModal }: { locks: TabLockController; closeModal?: () => void }) {
     useTabLocks(locks)
     const [draft, setDraft] = useState<LockSettings>(() => ({ ...locks.settings }))
+    const [confirmExit, setConfirmExit] = useState(false)
+    const hasChanges = Object.entries(draft).some(([key, value]) => value !== locks.settings[key as keyof LockSettings])
+
+    const onBack = () => {
+        if (hasChanges) setConfirmExit(true)
+        else closeModal?.()
+    }
 
     const update = <K extends keyof LockSettings>(key: K, value: LockSettings[K]) => {
         setDraft(prev => ({ ...prev, [key]: value }))
     }
 
     const onSave = () => {
+        setConfirmExit(false)
         showTabPin(locks, 'settings', '', 'Save Lock Settings', {
             lockSettings: draft,
             onSuccess: () => closeModal?.(),
@@ -44,18 +52,38 @@ function TabLockSettingsModal({ locks, closeModal }: { locks: TabLockController;
         )
     }
 
+    if (confirmExit) {
+        return (
+            <ConfirmModal
+                strTitle='Save changes to tab locks?'
+                strOKButtonText='Save with PIN'
+                strCancelButtonText='Keep editing'
+                strMiddleButtonText='Discard changes'
+                onOK={onSave}
+                onCancel={() => setConfirmExit(false)}
+                onEscKeypress={() => setConfirmExit(false)}
+                onMiddleButton={closeModal}
+            >
+                Enter your PIN to save these settings for your Steam account.
+            </ConfirmModal>
+        )
+    }
+
     return (
         <ConfirmModal
             strTitle='Tab Lock Settings'
-            strOKButtonText='Save (PIN)'
+            strOKButtonText='Save with PIN'
+            strCancelButtonText='Back'
+            bDisableBackgroundDismiss
+            bOKDisabled={!hasChanges}
             onOK={onSave}
-            onCancel={closeModal}
-            onEscKeypress={closeModal}
+            onCancel={onBack}
+            onEscKeypress={onBack}
         >
             <Focusable>
                 <ToggleField
                     label='Hide locked tabs from Library'
-                    description='Locked tabs stay hidden from Steam Library. Click a tab in TabMaster Lock and enter your PIN once to show it; launching a game or switching to another tab locks and hides it again.'
+                    description='Unlock a hidden tab in TabMaster Lock with your PIN to show it in the Library. It stays visible until it locks again.'
                     checked={draft.hideLockedTabs}
                     onChange={checked => update('hideLockedTabs', checked)}
                 />
@@ -66,14 +94,15 @@ function TabLockSettingsModal({ locks, closeModal }: { locks: TabLockController;
                     onChange={checked => update('hideProtectedGames', checked)}
                 />
                 <ToggleField
+                    label='Lock when switching tabs'
+                    description='Relock a protected tab when you switch to another Library tab.'
+                    checked={draft.lockOnTabSwitch}
+                    onChange={checked => update('lockOnTabSwitch', checked)}
+                />
+                <ToggleField
                     label='Lock when launching a game'
-                    description={
-                        draft.hideLockedTabs
-                            ? 'Always active while "Hide locked tabs from Library" is enabled.'
-                            : 'Automatically relocks unlocked tabs as soon as you start any game.'
-                    }
-                    checked={draft.hideLockedTabs || draft.lockOnGameLaunch}
-                    disabled={draft.hideLockedTabs}
+                    description='Automatically relocks unlocked tabs when you start a game.'
+                    checked={draft.lockOnGameLaunch}
                     onChange={checked => update('lockOnGameLaunch', checked)}
                 />
                 <ToggleField

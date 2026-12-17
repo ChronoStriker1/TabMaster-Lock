@@ -15,7 +15,7 @@ import { LibraryMenu } from '../components/context-menus/LibraryMenu'
 import { addPatch, createFilteredCollectionView, flattenDefaultTab } from '@utils'
 import type { SteamTab, TabAppGridComponent, TabContext as TabContextType } from '@types'
 
-import { LockedTab, TabGuard } from '../components/locks/PinScreen'
+import { LockedTab, TabGuard, useTabLocks } from '../components/locks/PinScreen'
 
 let TabAppGridComponentDef: TabAppGridComponent | undefined
 
@@ -124,6 +124,7 @@ export const patchLibrary = (tabMasterManager: TabMasterManager): RoutePatch => 
                 }
 
                 innerPatch.current = replacePatch(ret2.type, 'type', args => {
+                    const locks = useTabLocks(tabMasterManager.locks)
                     lastRenderedRev.current = tabMasterManager.revision
                     const hooks = getReactHooksDispatcher()
                     if (!hooks) return origMemoComponent(...args)
@@ -180,7 +181,6 @@ export const patchLibrary = (tabMasterManager: TabMasterManager): RoutePatch => 
 
                             const TabContext: TabContextType | undefined = (tabTemplate.content.type as any)._context
                             const isMicroSDeckInstalled = MicroSDeckInterop.isInstallOk(true)
-                            const locks = tabMasterManager.locks
                             const excludedAppIds = tabMasterManager.getLockedHiddenAppIds()
 
                             let patchedTabs: SteamTab[]
@@ -283,24 +283,8 @@ export const patchLibrary = (tabMasterManager: TabMasterManager): RoutePatch => 
                                         return guard(defaultTab ?? null)
                                     }
                                 })
-                                // Safety fallback if every visible tab was hidden in stealth mode so Steam always has >=1 tab.
-                                if (patchedTabs.length === 0 && tablist.length > 0) {
-                                    const fallback = tablist[0]
-                                    patchedTabs = [
-                                        {
-                                            id: fallback.id,
-                                            title: fallback.title,
-                                            content: <LockedTab locks={locks} id={fallback.id} title={fallback.title} />,
-                                            renderTabAddon: () => '🔒',
-                                            footer: {
-                                                onMenuActionDescription: 'Tab Master',
-                                                onMenuButton: getShowMenu(fallback.id, tabMasterManager),
-                                            },
-                                        },
-                                    ]
-                                }
                             } else {
-                                patchedTabs = tabs.map(tab => ({
+                                patchedTabs = tabs.filter(tab => !locks.isHiddenFromLibrary(tab.id)).map(tab => ({
                                     ...tab,
                                     content: (
                                         <TabGuard
@@ -313,6 +297,15 @@ export const patchLibrary = (tabMasterManager: TabMasterManager): RoutePatch => 
                                     renderTabAddon: () =>
                                         locks.isLocked(tab.id) ? '🔒' : tab.renderTabAddon?.(),
                                 }))
+                            }
+
+                            if (!patchedTabs.length && locks.settings.hideLockedTabs) {
+                                patchedTabs = [{
+                                    id: 'tabmaster-locked-library',
+                                    title: 'Library',
+                                    content: <div>Unlock a tab in TabMaster Lock to show it here.</div>,
+                                    renderTabAddon: () => null,
+                                }]
                             }
 
                             return isNested ? [patchedTabs, original[1]] : patchedTabs

@@ -133,11 +133,13 @@ class TabLockTests(unittest.IsolatedAsyncioTestCase):
         desired = {
             "hideLockedTabs": True,
             "hideProtectedGames": True,
+            "lockOnTabSwitch": False,
             "lockOnGameLaunch": True,
             "lockOnGameExit": True,
             "autoLockMinutes": 15,
             "parentalMode": True,
         }
+        self.assertTrue(self.locks.status("account-a")["settings"]["lockOnTabSwitch"])
         wrong = await self.locks.authenticate("account-a", "settings", "", self.other, None, desired)
         self.assertFalse(wrong["ok"])
         self.assertFalse(self.locks.status("account-a")["settings"]["hideLockedTabs"])
