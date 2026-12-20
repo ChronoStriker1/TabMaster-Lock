@@ -7,7 +7,7 @@ import {
     showModal,
     ConfirmModal,
 } from '@decky/ui'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 
 import { FaBookmark, FaArrowUpFromBracket, FaArrowRightToBracket, FaFolderPlus, FaSlideshare, FaFileImport } from 'react-icons/fa6'
 import { PiListPlusBold } from 'react-icons/pi'
@@ -56,6 +56,17 @@ const showRestartConfirm = () => {
  * The Quick Access Menu content for TabMaster.
  */
 export const QuickAccessContent = ({}) => {
+    const panelRef = useRef<HTMLDivElement>(null)
+    useLayoutEffect(() => {
+        for (let parent = panelRef.current?.parentElement; parent; parent = parent.parentElement) {
+            const overflow = parent.ownerDocument.defaultView?.getComputedStyle(parent).overflowY
+            if (overflow === 'auto' || overflow === 'scroll') {
+                parent.scrollTop = 0
+                break
+            }
+        }
+    }, [])
+
     const [microSDeckNoticeHidden, setMicroSDeckNoticeHidden] = useState(MicroSDeckInterop.noticeHidden)
     const [showError, setShowError] = useState(LogController.errorFlag)
     const { visibleTabsList, tabMasterManager } = useTabMasterContext()
@@ -143,7 +154,7 @@ export const QuickAccessContent = ({}) => {
     )
 
     return (
-        <div className='tab-master-scope'>
+        <div className='tab-master-scope' ref={panelRef}>
             {showError && (
                 <ErrorNotice onDismiss={() => setShowError((LogController.errorFlag = false))}>{support}</ErrorNotice>
             )}

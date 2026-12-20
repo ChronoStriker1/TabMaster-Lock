@@ -1,6 +1,6 @@
 {
   "name": "tabmaster-lock",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "TabMaster fork with six-digit PIN protection for individual library tabs.",
   "type": "module",
   "packageManager": "pnpm@9.15.9",

@@ -2,7 +2,7 @@
 
 PIN-protected library tabs for Steam Deck. A fork of [TabMaster](https://github.com/Tormak9970/TabMaster) that keeps its tab customization and adds a separate six-digit plugin PIN.
 
-[Download v0.1.1](https://github.com/ChronoStriker1/TabMaster-Lock/releases/tag/v0.1.1) · [Report an issue](https://github.com/ChronoStriker1/TabMaster-Lock/issues) · [Testing status](docs/DEVICE-TESTING.md)
+[Download the latest release](https://github.com/ChronoStriker1/TabMaster-Lock/releases/latest) · [Report an issue](https://github.com/ChronoStriker1/TabMaster-Lock/issues) · [Testing status](docs/DEVICE-TESTING.md)
 
 > This protects content **inside selected tabs only**. Games remain visible in other tabs, Home, and search. It is a privacy feature, not a Steam-wide game lock.
 
@@ -31,7 +31,7 @@ You need [Decky Loader installed](https://github.com/SteamDeckHomebrew/decky-loa
 3. Find **Install Plugin from URL** and paste this direct ZIP link:
 
    ```text
-   https://github.com/ChronoStriker1/TabMaster-Lock/releases/download/v0.1.1/TabMaster-Lock_v0.1.1.zip
+   https://github.com/ChronoStriker1/TabMaster-Lock/releases/latest/download/TabMaster-Lock.zip
    ```
 
 4. Select **Install** and confirm the installation prompt.
@@ -41,12 +41,12 @@ Use the ZIP asset URL above—not the repository's `.git` URL, its web page, or 
 
 ### Option 2: Download the ZIP first
 
-1. In Desktop Mode, open the [v0.1.1 release](https://github.com/ChronoStriker1/TabMaster-Lock/releases/tag/v0.1.1).
-2. Under **Assets**, download **TabMaster-Lock_v0.1.1.zip**. Do not extract it.
+1. In Desktop Mode, open the [latest release](https://github.com/ChronoStriker1/TabMaster-Lock/releases/latest).
+2. Under **Assets**, download **TabMaster-Lock.zip**. Do not extract it.
 3. Return to Gaming Mode and enable Decky's Developer mode as above.
 4. Open **Decky Settings → Developer → Install Plugin from ZIP File**, choose the downloaded ZIP, and confirm.
 
-For future updates, check this fork's [releases](https://github.com/ChronoStriker1/TabMaster-Lock/releases) and install the new plugin ZIP. Do not replace it with an upstream TabMaster release if you want to keep the lock feature.
+For updates, reuse the same GitHub ZIP URL in Decky's **Install Plugin from URL** field. The [latest release](https://github.com/ChronoStriker1/TabMaster-Lock/releases/latest) keeps that asset name for every stable version of this fork.
 
 ## Add a lock to a tab
 
@@ -109,7 +109,7 @@ pnpm test
 pnpm package
 ```
 
-Copy `artifacts/TabMaster-Lock_v0.2.0.zip` to your Deck and install it through Decky's **Install Plugin from ZIP File** option. A plain Git clone is not an installable plugin because it does not contain the built frontend.
+Copy `artifacts/TabMaster-Lock_v<version>.zip` to your Deck and install it through Decky's **Install Plugin from ZIP File** option. A plain Git clone is not an installable plugin because it does not contain the built frontend.
 
 ## Credits and contributing
 
