@@ -1,4 +1,4 @@
-import { findSteamExport } from './findSteamExport'
+import { findSteamExport, lazySteamExport } from './findSteamExport'
 import { LogController } from './controllers/LogController'
 
 const mobxReactionFilter = (modExport: unknown): boolean => {
@@ -7,20 +7,13 @@ const mobxReactionFilter = (modExport: unknown): boolean => {
     return src.includes('fireImmediately') && src.includes('requiresObservable')
 }
 
-let resolvedReaction: typeof import('mobx').reaction | null | undefined
-
-function getReaction(): typeof import('mobx').reaction {
-    if (resolvedReaction === undefined) {
-        const res = findSteamExport<typeof import('mobx').reaction>(mobxReactionFilter)
-        if (!res) {
-            LogController.raiseError('Could not find mobx.reaction')
-            resolvedReaction = null
-        } else {
-            resolvedReaction = res
-        }
+const getReaction = lazySteamExport(() => {
+    const res = findSteamExport<typeof import('mobx').reaction>(mobxReactionFilter)
+    if (!res) {
+        LogController.raiseError('Could not find mobx.reaction')
     }
-    return resolvedReaction ?? ((() => () => {}) as unknown as typeof import('mobx').reaction)
-}
+    return res
+})
 
 export const reaction = ((...args: Parameters<typeof import('mobx').reaction>) =>
-    getReaction()(...args)) as typeof import('mobx').reaction
+    (getReaction() ?? ((() => () => {}) as unknown as typeof import('mobx').reaction))(...args)) as typeof import('mobx').reaction

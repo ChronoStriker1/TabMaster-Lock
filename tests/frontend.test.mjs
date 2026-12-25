@@ -203,7 +203,9 @@ test('Steam collection dialog and sorting hook match both bundle quote styles', 
         dialog.toString = () => `function dialog(){translate(${quote}#GameAction_NewCollectionDialogTitle${quote})}`
         const sorting = () => {}
         sorting.toString = () => `function sort(){setItem(${quote}AppGridDisplaySettings${quote},v);return {showSortingContextMenu}}`
-        const finder = { findSteamExport: matches => [null, {}, sorting, dialog].find(matches) }
+        const finder = loadTs('src/lib/findSteamExport.ts', {
+            '@decky/ui': { findModuleExport: matches => [null, {}, sorting, dialog].find(matches) },
+        })
         const { useSortingHook } = loadTs('src/hooks/useSortingHook.tsx', { '../lib/findSteamExport': finder })
         assert.equal(useSortingHook, sorting)
         const { showAddCollectionModal } = loadTs('src/components/modals/AddCollectionModal.tsx',
@@ -412,14 +414,17 @@ test('MicroSDeckInterop fast-paths when MicroSDeck is not installed and unsubscr
 })
 
 test('GamepadUIAudio and mobx reaction fail safely without crashing when exports are absent', () => {
+    const missingFinder = loadTs('src/lib/findSteamExport.ts', {
+        '@decky/ui': { findModuleExport: () => undefined },
+    })
     const { getGamepadUIAudio } = loadTs('src/lib/GamepadUIAudio.ts', {
-        './findSteamExport': { findSteamExport: () => undefined },
+        './findSteamExport': missingFinder,
     })
     assert.equal(getGamepadUIAudio(), undefined)
 
     let raised = 0
     const { reaction } = loadTs('src/lib/mobx.ts', {
-        './findSteamExport': { findSteamExport: () => undefined },
+        './findSteamExport': missingFinder,
         './controllers/LogController': { LogController: { raiseError: () => { raised++ } } },
     })
     const disposer = reaction(() => 1, () => {})
