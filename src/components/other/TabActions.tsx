@@ -6,7 +6,7 @@ import { canEditDefaultTab, showModalEditDefaultTab } from '../modals/EditDefaul
 import { DestructiveModal } from '../generic/DestructiveModal'
 import { showAddCollectionModal } from '../modals/AddCollectionModal'
 import { TabLockMenu } from '../locks/TabLockMenu'
-import { requireParentalUnlock, showTabPin, useTabLocks } from '../locks/PinScreen'
+import { showTabPin, useTabLocks } from '../locks/PinScreen'
 import { exportCustomTab, trans_string as t } from '@utils'
 import { TabContainer } from '@types'
 
@@ -35,7 +35,7 @@ export const TabActionsContextMenu = ({ tabContainer, tabMasterManager }: TabAct
         )
     }
     const menuItems = [
-        <MenuItem onSelected={() => requireParentalUnlock(locks, () => tabMasterManager.hideTab(tabContainer.id))}>
+        <MenuItem onSelected={() => tabMasterManager.hideTab(tabContainer.id)}>
             {t('LABEL_HIDE_TAB', 'Hide')}
         </MenuItem>,
     ]
