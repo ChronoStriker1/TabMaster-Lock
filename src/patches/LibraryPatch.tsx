@@ -189,6 +189,25 @@ export const patchLibrary = (tabMasterManager: TabMasterManager): RoutePatch => 
 
                             let patchedTabs: SteamTab[]
 
+                            const guard = (tab: SteamTab | null, title: string): SteamTab[] =>
+                                tab
+                                    ? [
+                                          {
+                                              ...tab,
+                                              content: (
+                                                  <TabGuard
+                                                      locks={locks}
+                                                      id={tab.id}
+                                                      title={title}
+                                                      renderContent={() => tab.content}
+                                                  />
+                                              ),
+                                              renderTabAddon: () =>
+                                                  locks.isLocked(tab.id) ? '🔒' : tab.renderTabAddon?.(),
+                                          },
+                                      ]
+                                    : []
+
                             if (tabMasterManager.hasSettingsLoaded) {
                                 const tablist = tabMasterManager.getTabs().visibleTabsList
                                 patchedTabs = tablist.flatMap(tabContainer => {
@@ -214,24 +233,6 @@ export const patchLibrary = (tabMasterManager: TabMasterManager): RoutePatch => 
                                             },
                                         }
                                     }
-                                    const guard = (tab: SteamTab | null): SteamTab[] =>
-                                        tab
-                                            ? [
-                                                  {
-                                                      ...tab,
-                                                      content: (
-                                                          <TabGuard
-                                                              locks={locks}
-                                                              id={tab.id}
-                                                              title={tabContainer.title}
-                                                              renderContent={() => tab.content}
-                                                          />
-                                                      ),
-                                                      renderTabAddon: () =>
-                                                          locks.isLocked(tab.id) ? '🔒' : tab.renderTabAddon?.(),
-                                                  },
-                                              ]
-                                            : []
                                     if (tabContainer.filters) {
                                         const footer = {
                                             ...(tabTemplate.footer ?? {}),
@@ -247,7 +248,8 @@ export const patchLibrary = (tabMasterManager: TabMasterManager): RoutePatch => 
                                                 collectionsAppFilterGamepad,
                                                 isMicroSDeckInstalled,
                                                 excludedAppIds
-                                            )
+                                            ),
+                                            tabContainer.title
                                         )
                                     } else {
                                         const defaultTab = defaultTabsById.get(tabContainer.id)
@@ -284,23 +286,13 @@ export const patchLibrary = (tabMasterManager: TabMasterManager): RoutePatch => 
                                                 flattenDefaultTab(defaultTab, TabAppGrid)
                                             }
                                         }
-                                        return guard(defaultTab ?? null)
+                                        return guard(defaultTab ?? null, tabContainer.title)
                                     }
                                 })
                             } else {
-                                patchedTabs = tabs.filter(tab => !locks.isHiddenFromLibrary(tab.id)).map(tab => ({
-                                    ...tab,
-                                    content: (
-                                        <TabGuard
-                                            locks={locks}
-                                            id={tab.id}
-                                            title={tab.title}
-                                            renderContent={() => tab.content}
-                                        />
-                                    ),
-                                    renderTabAddon: () =>
-                                        locks.isLocked(tab.id) ? '🔒' : tab.renderTabAddon?.(),
-                                }))
+                                patchedTabs = tabs
+                                    .filter(tab => !locks.isHiddenFromLibrary(tab.id))
+                                    .flatMap(tab => guard(tab, tab.title))
                             }
 
                             if (!patchedTabs.length && locks.settings.hideLockedTabs) {
