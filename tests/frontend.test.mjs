@@ -30,7 +30,16 @@ function controller(call) {
     return new TabLockController(() => {})
 }
 
-const locked = { configured: true, protected: ['private'], unlocked: [] }
+const defaultSettings = {
+    hideLockedTabs: false,
+    hideProtectedGames: false,
+    lockOnTabSwitch: true,
+    lockOnGameLaunch: false,
+    lockOnGameExit: false,
+    autoLockMinutes: 0,
+    parentalMode: false,
+}
+const locked = { configured: true, protected: ['private'], unlocked: [], settings: { ...defaultSettings }, parentalUnlocked: false }
 const unlocked = { ...locked, unlocked: ['private'] }
 
 test('locks remain closed until loading succeeds; only protected tabs require a PIN', async () => {
@@ -204,6 +213,22 @@ test('Steam collection dialog and sorting hook match both bundle quote styles', 
     }
 })
 
+const stubIcon = () => null
+const iconsProxy = new Proxy({}, { get: () => stubIcon })
+const filterDeps = {
+    'react-icons/lib': {},
+    'react-icons/fa': iconsProxy,
+    'react-icons/io5': iconsProxy,
+    'react-icons/si': iconsProxy,
+    'react-icons/fa6': iconsProxy,
+    'react-icons/bs': iconsProxy,
+    'react-icons/lu': iconsProxy,
+    'react-icons/md': iconsProxy,
+    '@cebbinghaus/microsdeck': {},
+    '@utils': { trans_string: (_k, v) => v },
+    '@types': { SdCardParamType: { ANY: 0, INSTALLED: 1 } },
+}
+
 test('compiled filters evaluate O(1) lookups accurately and handle invalid regex and missing app fields safely', () => {
     const friendSets = new Map([
         [100, new Set([1, 2])],
@@ -211,10 +236,9 @@ test('compiled filters evaluate O(1) lookups accurately and handle invalid regex
     ])
     const favoriteCollection = { apps: new Map([[1, { appid: 1 }], [3, { appid: 3 }]]), allApps: [] }
     const sharedCollection = { apps: new Map([[2, { appid: 2 }]]), allApps: [] }
-    const stubIcon = () => null
-    const iconsProxy = new Proxy({}, { get: () => stubIcon })
 
     const { Filter, isValidParams } = loadTs('src/components/filters/Filters.tsx', {
+        ...filterDeps,
         '../../steamStores': {
             steamStores: {
                 collectionStore: {
@@ -223,31 +247,18 @@ test('compiled filters evaluate O(1) lookups accurately and handle invalid regex
                 },
             },
         },
-        'react-icons/lib': {},
-        'react-icons/fa': iconsProxy,
-        'react-icons/io5': iconsProxy,
-        'react-icons/si': iconsProxy,
-        'react-icons/fa6': iconsProxy,
-        'react-icons/bs': iconsProxy,
-        'react-icons/lu': iconsProxy,
-        'react-icons/md': iconsProxy,
-        '@cebbinghaus/microsdeck': {},
         '@lib': {
             MicroSDeckInterop: { isInstallOk: () => false },
             PluginController: { getFriendOwnedGamesSet: id => friendSets.get(id) },
         },
-        './SteamFeatures': { getSteamFeatureLabel: () => 'Feature' },
-        '@utils': { trans_string: (_k, v) => v },
         '../../state/settings/SettingsManager': {
             SettingsManager: {
                 getLocalCollections: () => ({ lc1: { name: 'Cozy', apps: [1, 3] } }),
             },
         },
-        '@types': { SdCardParamType: { ANY: 0, INSTALLED: 1 } },
     }, {
         window: {},
         appAchievementProgressCache: {
-            GetAchievementProgress: id => (id === 1 ? 80 : 10),
             m_achievementProgress: { mapCache: new Map([[1, { unlocked: 12 }]]) },
         },
         installFolderStore: {
@@ -255,8 +266,8 @@ test('compiled filters evaluate O(1) lookups accurately and handle invalid regex
         },
     })
 
-    const app1 = { appid: 1, display_name: 'Hades', installed: true, store_tag: [10], rt_last_time_played: 1700000000, size_on_disk: String(20 * 1024 ** 3) }
-    const app2 = { appid: 2, display_name: 'Portal 2', installed: false, store_tag: undefined, rt_last_time_played: 0, size_on_disk: String(5 * 1024 ** 3) }
+    const app1 = { appid: 1, display_name: 'Hades', installed: true, store_tag: [10], rt_last_time_played: 1700000000 }
+    const app2 = { appid: 2, display_name: 'Portal 2', installed: false, store_tag: undefined, rt_last_time_played: 0 }
     const app3 = { appid: 3, display_name: 'Celeste', installed: true, store_tag: [10, 20], rt_last_time_played: 0 }
 
     // Invalid regex does not throw and is rejected by isValidParams
@@ -313,7 +324,6 @@ test('compiled filters evaluate O(1) lookups accurately and handle invalid regex
 })
 
 test('AppContextMenuPatch patches inner prototype once instead of stacking patches on every open', () => {
-    const patchEvents = []
     function afterPatch(obj, prop, handler) {
         const orig = obj[prop]
         const patch = {
@@ -328,7 +338,6 @@ test('AppContextMenuPatch patches inner prototype once instead of stacking patch
             const ret = orig.apply(this, args)
             return handler.call(this, args, ret)
         }
-        patchEvents.push(prop)
         return patch
     }
 
@@ -553,24 +562,11 @@ test('parental mode, game exit relock, and createFilteredCollectionView work cle
 })
 
 test('case-insensitive regex and recent playtime filters compile and evaluate accurately', () => {
-    const stubIcon = () => null
-    const iconsProxy = new Proxy({}, { get: () => stubIcon })
     const { Filter } = loadTs('src/components/filters/Filters.tsx', {
+        ...filterDeps,
         '../../steamStores': { steamStores: { collectionStore: {} } },
-        'react-icons/lib': {},
-        'react-icons/fa': iconsProxy,
-        'react-icons/io5': iconsProxy,
-        'react-icons/si': iconsProxy,
-        'react-icons/fa6': iconsProxy,
-        'react-icons/bs': iconsProxy,
-        'react-icons/lu': iconsProxy,
-        'react-icons/md': iconsProxy,
-        '@cebbinghaus/microsdeck': {},
         '@lib': { MicroSDeckInterop: { isInstallOk: () => false }, PluginController: {} },
-        './SteamFeatures': { getSteamFeatureLabel: () => 'Feature' },
-        '@utils': { trans_string: (_k, v) => v },
         '../../state/settings/SettingsManager': { SettingsManager: { getLocalCollections: () => ({}) } },
-        '@types': { SdCardParamType: { ANY: 0, INSTALLED: 1 } },
     }, { window: {} })
 
     const app = { appid: 10, display_name: 'Hades II', minutes_playtime_last_two_weeks: 150 }

@@ -68,7 +68,6 @@ function isOpeningAppContextMenu(items: any[]) {
 }
 
 function removeExistingMenuGroup(items: any[]) {
-    if (!Array.isArray(items)) return
     const existingIdx = items.findIndex((x: any) => x?.key === MENU_ITEM_KEY)
     if (existingIdx !== -1) {
         items.splice(existingIdx, 1)

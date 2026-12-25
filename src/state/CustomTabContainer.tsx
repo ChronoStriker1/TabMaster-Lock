@@ -2,6 +2,7 @@ import { steamStores } from '../steamStores'
 import { EditableTabSettings } from '../components/modals/EditTabModal'
 import { Filter } from '../components/filters/Filters'
 import {
+    countAppsWithToolsFilter,
     createFilteredCollectionView,
     filtersHaveType,
     getFlatTabAppGrid,
@@ -89,19 +90,7 @@ export class CustomTabContainer implements TabContainer {
             AsDeletableCollection: () => null,
             AsDragDropCollection: () => null,
             AsEditableCollection: () => null,
-            GetAppCountWithToolsFilter: appFilter => {
-                const apps = this.collection.visibleApps
-                if (!apps) return 0
-                if (appFilter && appFilter.Matches) {
-                    let count = 0
-                    for (let i = 0; i < apps.length; i++) {
-                        if (appFilter.Matches(apps[i])) count++
-                    }
-                    return count
-                }
-
-                return apps.length
-            },
+            GetAppCountWithToolsFilter: appFilter => countAppsWithToolsFilter(this.collection.visibleApps, appFilter),
             bAllowsDragAndDrop: false,
             bIsDeletable: false,
             bIsDynamic: false,
@@ -168,22 +157,16 @@ export class CustomTabContainer implements TabContainer {
     buildCollection(oldTabName?: string) {
         const tagOverrides = SettingsManager.getTagOverrides()
 
-        const { hidden, games, music, software } = getIncludedCategoriesFromBitField(this.categoriesToInclude)
-        const visibility = hidden ? 'allApps' : 'visibleApps'
+        const included = getIncludedCategoriesFromBitField(this.categoriesToInclude)
+        const visibility = included.hidden ? 'allApps' : 'visibleApps'
         const appTypeMap = steamStores.collectionStore.appTypeCollectionMap
 
         const sources: SteamAppOverview[][] = []
-        if (games) {
-            const col = appTypeMap.get('type-games')?.[visibility]
-            if (col?.length) sources.push(col)
-        }
-        if (music) {
-            const col = appTypeMap.get('type-music')?.[visibility]
-            if (col?.length) sources.push(col)
-        }
-        if (software) {
-            const col = appTypeMap.get('type-software')?.[visibility]
-            if (col?.length) sources.push(col)
+        for (const category of ['games', 'music', 'software'] as const) {
+            if (included[category]) {
+                const col = appTypeMap.get(`type-${category}`)?.[visibility]
+                if (col?.length) sources.push(col)
+            }
         }
 
         const matches = Filter.compileGroup(this.filters, this.filtersMode, tagOverrides)

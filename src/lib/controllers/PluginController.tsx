@@ -85,7 +85,6 @@ export class PluginController {
                 void this.tabMasterManager.locks.lock()
                 this.tabMasterManager.locks.reset()
             },
-            true,
             true
         )
     }
@@ -142,15 +141,6 @@ export class PluginController {
                 )
             })
         }
-    }
-
-    /**
-     * Get the ids of all the users friends who own a game.
-     * @param appid The id of the game.
-     * @return The list of friends.
-     */
-    static getFriendsWhoOwn(appid: number): number[] {
-        return this.tabMasterManager.getFriendsWhoOwn(appid)
     }
 
     /**

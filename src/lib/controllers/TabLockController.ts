@@ -25,14 +25,6 @@ export interface LockStatus {
     configured: boolean
     protected: string[]
     unlocked: string[]
-    settings?: Partial<LockSettings>
-    parentalUnlocked?: boolean
-}
-
-export interface NormalizedLockStatus {
-    configured: boolean
-    protected: string[]
-    unlocked: string[]
     settings: LockSettings
     parentalUnlocked: boolean
 }
@@ -49,7 +41,7 @@ const ACTIVITY_EVENTS = ['pointerdown', 'keydown'] as const
 
 /** Session state only; PINs and persistent verifiers never live here. */
 export class TabLockController {
-    status: NormalizedLockStatus = {
+    status: LockStatus = {
         configured: false,
         protected: [],
         unlocked: [],
@@ -115,9 +107,7 @@ export class TabLockController {
         if (!this.hasUnlockedSession() || minutes <= 0) return
         this.idleTimer = setTimeout(() => {
             this.idleTimer = null
-            if (this.hasUnlockedSession()) {
-                void this.lock()
-            }
+            void this.lock()
         }, minutes * 60_000)
     }
 

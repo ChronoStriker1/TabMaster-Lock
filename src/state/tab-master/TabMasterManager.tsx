@@ -377,18 +377,22 @@ export class TabMasterManager {
         }
     }
 
-    /**
-     * Handles updating tabs when the user's tagOverrides change.
-     */
-    private tagOverridesReaction() {
+    private rebuildVisibleTabsWithFilter(filterType: FilterType) {
         this.visibleTabsList.forEach(tabContainer => {
-            if (tabContainer.filters && tabContainer.filters.length !== 0) {
+            if (tabContainer.filters) {
                 const tab = tabContainer as CustomTabContainer
-                if (tab.containsFilterType('tags')) {
+                if (tab.containsFilterType(filterType)) {
                     tab.buildCollection()
                 }
             }
         })
+    }
+
+    /**
+     * Handles updating tabs when the user's tagOverrides change.
+     */
+    private tagOverridesReaction() {
+        this.rebuildVisibleTabsWithFilter('tags')
     }
 
     /**
@@ -485,21 +489,16 @@ export class TabMasterManager {
                 ) as TabFilterSettings<'friends'>[]
                 if (friendsFilters.length === 0) return
 
-                let modifiedThisTab = false
                 for (const friendFilter of friendsFilters) {
                     const before = friendFilter.params.friends.length
                     friendFilter.params.friends = friendFilter.params.friends.filter(id => currentFriendIds.has(id))
                     if (friendFilter.params.friends.length !== before) {
-                        modifiedThisTab = true
                         modifiedAnyFilter = true
                     }
                 }
 
                 if (tabContainer.position > -1) {
                     ;(tabContainer as CustomTabContainer).buildCollection()
-                }
-                if (modifiedThisTab) {
-                    modifiedAnyFilter = true
                 }
             })
 
@@ -513,14 +512,7 @@ export class TabMasterManager {
      * Handles rebuilding tabs when install folders change.
      */
     private handleInstallFolderChanges() {
-        this.visibleTabsList.forEach(tabContainer => {
-            if (tabContainer.filters) {
-                const tab = tabContainer as CustomTabContainer
-                if (tab.containsFilterType('install folder')) {
-                    tab.buildCollection()
-                }
-            }
-        })
+        this.rebuildVisibleTabsWithFilter('install folder')
     }
 
     /**
@@ -528,14 +520,7 @@ export class TabMasterManager {
      * @param _size The size of the achievements map.
      */
     private handleAchievementsReaction(_size: number) {
-        this.visibleTabsList.forEach(tabContainer => {
-            if (tabContainer.filters) {
-                const tab = tabContainer as CustomTabContainer
-                if (tab.containsFilterType('achievements')) {
-                    tab.buildCollection()
-                }
-            }
-        })
+        this.rebuildVisibleTabsWithFilter('achievements')
     }
 
     /**
@@ -575,18 +560,11 @@ export class TabMasterManager {
             clearTimeout(this.rebuildTimer)
             this.rebuildTimer = null
         }
-        this.disposers.forEach(disposer => {
+        for (const disposer of [...this.disposers, ...Object.values(this.collectionDisposers)]) {
             try {
                 disposer()
             } catch (e) {
                 LogController.warn('Error disposing TabMaster reaction:', e)
-            }
-        })
-        for (const disposer of Object.values(this.collectionDisposers)) {
-            try {
-                disposer()
-            } catch (e) {
-                LogController.warn('Error disposing collection reaction:', e)
             }
         }
         this.disposers = []
@@ -820,20 +798,9 @@ export class TabMasterManager {
             if (res instanceof Error) {
                 LogController.raiseError(`Error loading friends games \n ${res.message}`)
             } else if (this.friendsGameMap.size === 0) {
-                this.friendsGameMap = res
-                this.friendsGameSetMap.clear()
-                res.forEach((ownedGames, friendId) => {
-                    this.friendsGameSetMap.set(friendId, new Set(ownedGames))
-                })
+                res.forEach((ownedGames, friendId) => this.setFriendOwnedGames(friendId, ownedGames))
                 if (this.hasLoaded) {
-                    this.visibleTabsList.forEach(tabContainer => {
-                        if (
-                            tabContainer.filters &&
-                            (tabContainer as CustomTabContainer).containsFilterType('friends')
-                        ) {
-                            ;(tabContainer as CustomTabContainer).buildCollection()
-                        }
-                    })
+                    this.rebuildVisibleTabsWithFilter('friends')
                 }
             }
         })
@@ -1037,41 +1004,26 @@ export class TabMasterManager {
             if (!this.locks.isLocked(tabId)) continue
             const tab = this.tabsMap.get(tabId)
             if (!tab) continue
+            let apps: SteamCollection['allApps']
             if (tab.filters) {
                 const customTab = tab as CustomTabContainer
                 if (customTab.collection.allApps === undefined) {
                     customTab.buildCollection()
                 }
-                const apps = customTab.collection.allApps ?? []
-                for (let i = 0; i < apps.length; i++) {
-                    hiddenIds.add(apps[i].appid)
-                }
+                apps = customTab.collection.allApps ?? []
             } else {
                 const colId = defaultTabCollectionIds[tab.id]
                 const col =
                     (colId ? steamStores.collectionStore.GetCollection(colId) : undefined) ??
                     getDefaultTabCollection?.(tab.id)
-                const apps = col?.allApps ?? []
-                for (let i = 0; i < apps.length; i++) {
-                    hiddenIds.add(apps[i].appid)
-                }
+                apps = col?.allApps ?? []
+            }
+            for (let i = 0; i < apps.length; i++) {
+                hiddenIds.add(apps[i].appid)
             }
         }
 
         return hiddenIds.size > 0 ? hiddenIds : null
-    }
-
-    /**
-     * Gets the list of the user's friends who own an app.
-     * @param appid The id of the app.
-     * @returns A list of ids of friends who own this app.
-     */
-    getFriendsWhoOwn(appid: number): number[] {
-        const owners: number[] = []
-        this.friendsGameSetMap.forEach((ownedGames, friendId) => {
-            if (ownedGames.has(appid)) owners.push(friendId)
-        })
-        return owners
     }
 
     /**

@@ -11,7 +11,6 @@ export class SteamController {
      * Registers a hook for when the user's login state changes.
      * @param onLogin Function to run on login.
      * @param onLogout Function to run on logout.
-     * @param _once Reserved legacy flag (account switches must continue invoking callbacks).
      * @param waitForPasscode Whether the hook should only run once the passcode has been entered.
      * @returns An unregisterer for the login hook.
      */
@@ -34,7 +33,6 @@ export class SteamController {
                   loginPercent?: number
               ) => Promise<void>)
             | null,
-        _once: boolean,
         waitForPasscode: boolean
     ): Unregisterer {
         try {

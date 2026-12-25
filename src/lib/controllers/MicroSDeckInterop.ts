@@ -26,7 +26,6 @@ export class MicroSDeckInterop {
     static initEventHandlers(handlers: { [eventType in EventType]?: () => void }) {
         this.unsubscribeFromEvents()
         this.eventHandlers = { ...handlers }
-        this.ref = undefined
         this.getInstallState()
     }
 
@@ -124,7 +123,7 @@ export class MicroSDeckInterop {
             if (window.MicroSDeck !== this.ref) {
                 this.unsubscribeFromEvents()
                 this.ref = window.MicroSDeck
-                if (runChangeHandlerIfNewInstance) this.eventHandlers?.change?.()
+                if (runChangeHandlerIfNewInstance) this.eventHandlers.change?.()
                 this.subscribeToEvents()
             }
 
