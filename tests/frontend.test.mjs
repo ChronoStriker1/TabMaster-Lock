@@ -969,3 +969,113 @@ test('parental-only unlocked session relocks on game exit and game launch when e
     locks.onGameLaunched()
     assert.equal(locks.isParentalLocked(), true)
 })
+
+test('hiding locked tabs games also hides games from GreatOnMachine, GreatOnFrame, and SteamOSCompatible', async () => {
+    const settings = { hideProtectedGames: true }
+    const protectedTabs = ['SteamOSCompatible', 'GreatOnMachine', 'GreatOnFrame']
+    const locks = controller(async (_route, _user, action, tabId) => {
+        if (action === 'unlock') {
+            return { ok: true, status: { configured: true, protected: protectedTabs, unlocked: [tabId], settings } }
+        }
+        return { configured: true, protected: protectedTabs, unlocked: [], settings }
+    })
+    await locks.load('account-a')
+
+    const stub = () => null
+    const { TabMasterManager } = loadTs('src/state/tab-master/TabMasterManager.tsx', {
+        '../../steamStores': { steamStores: { collectionStore: { GetCollection: () => undefined } } },
+        '../../components/modals/EditTabModal': {},
+        '../../components/filters/Filters': { Filter: {} },
+        '../CustomTabContainer': { CustomTabContainer: class {} },
+        '../../lib/controllers/TabLockController': { TabLockController: class {} },
+        '@utils': {
+            generateId: stub,
+            getDefaultTabsSettings: () => ({}),
+            getNonBigIntUserId: stub,
+            isCustomTabContainer: () => false,
+        },
+        '../../presets/presets': { getPreset: stub },
+        '../TabProfileManager': { TabProfileManager: class {} },
+        '../../constants': { AUTO_BACKUP_NAME: 'auto' },
+        '@lib': {
+            reaction: () => stub,
+            TabErrorController: {},
+            MicroSDeckInterop: { initEventHandlers: stub },
+            LogController: { raiseError: stub },
+            PythonInterop: {},
+        },
+        '@types': {},
+        '@state': { SettingsManager: {} },
+    })
+
+    const visibleTabsList = [
+        { id: 'AllGames', title: 'All Games' },
+        { id: 'SteamOSCompatible', title: 'SteamOS Compatible' },
+        { id: 'GreatOnMachine', title: 'Great On Machine' },
+        { id: 'GreatOnFrame', title: 'Great On Frame' },
+    ]
+    const manager = Object.create(TabMasterManager.prototype)
+    manager.locks = locks
+    manager.hasLoaded = true
+    manager.revision = 1
+    manager.tabsMap = new Map(visibleTabsList.map(tab => [tab.id, tab]))
+    manager.getTabs = () => ({ visibleTabsList })
+
+    const { createFilteredCollectionView } = loadTs('src/utils/collectionStoreHelpers.ts', {
+        '../steamStores': { steamStores: {} },
+    })
+    const TabAppGrid = () => null
+    TabAppGrid.toString = () => 'function TabAppGrid(){ return "Library_FilteredByHeader" }'
+    const makeCollection = appIds => {
+        const apps = appIds.map(appid => ({ appid }))
+        return { allApps: apps, visibleApps: apps, apps: new Map(apps.map(a => [a.appid, a])) }
+    }
+    const makeTab = (id, title, appIds) => ({
+        id,
+        title,
+        content: { type: TabAppGrid, props: { collection: makeCollection(appIds) } },
+    })
+
+    const hooks = { useMemo: fn => fn() }
+    const react = {
+        createElement: (type, props) => ({ type, props }),
+        __SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED: { ReactCurrentDispatcher: { current: hooks } },
+    }
+    const { patchLibrary } = loadTs('src/patches/LibraryPatch.tsx', {
+        '@decky/ui': {
+            afterPatch(target, key, fn) {
+                const original = target[key]
+                target[key] = (...args) => fn(args, original(...args))
+            },
+            replacePatch(target, key, fn) { target[key] = (...args) => fn(args) },
+            wrapReactType() {},
+            findInReactTree: (node, pred) => (node && pred(node) ? node : null),
+            gamepadTabbedPageClasses: { TabCount: 'count' },
+        },
+        react: { useRef: current => ({ current }), useState: () => [0], useEffect() {} },
+        '@lib': { MicroSDeckInterop: { isInstallOk: () => false }, LogController: { raiseError: msg => assert.fail(msg) } },
+        '@utils': { addPatch: (_path, patch) => patch, createFilteredCollectionView, flattenDefaultTab: stub },
+        '../components/context-menus/LibraryMenu': {},
+        '../components/locks/PinScreen': { useTabLocks: value => value, LockedTab: () => 'locked', TabGuard: props => props },
+    }, { window: { SP_REACT: react } })
+
+    const makeOriginalTabs = () => [
+        makeTab('AllGames', 'All Games', [1, 2, 3, 4]),
+        makeTab('SteamOSCompatible', 'SteamOS Compatible', [2]),
+        makeTab('GreatOnMachine', 'Great On Machine', [3]),
+        makeTab('GreatOnFrame', 'Great On Frame', [4]),
+    ]
+    const memo = { type: () => hooks.useMemo(() => makeOriginalTabs(), [{ Matches() {} }]) }
+    const route = patchLibrary(manager)({ children: { type: () => ({ type: () => ({ type: memo }) }) } })
+    const inner = route.children.type().type()
+    const getAllGamesIds = () => {
+        const allGamesTab = inner.type.type().find(tab => tab.id === 'AllGames')
+        const rendered = allGamesTab.content.props.renderContent()
+        return rendered.props.collection.allApps.map(a => a.appid)
+    }
+
+    assert.deepEqual(getAllGamesIds(), [1])
+
+    await locks.authenticate('unlock', 'SteamOSCompatible', '')
+    assert.deepEqual(getAllGamesIds(), [1, 2])
+})

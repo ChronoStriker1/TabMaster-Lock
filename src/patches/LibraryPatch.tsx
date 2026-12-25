@@ -181,7 +181,11 @@ export const patchLibrary = (tabMasterManager: TabMasterManager): RoutePatch => 
 
                             const TabContext: TabContextType | undefined = (tabTemplate.content.type as any)._context
                             const isMicroSDeckInstalled = MicroSDeckInterop.isInstallOk(true)
-                            const excludedAppIds = tabMasterManager.getLockedHiddenAppIds()
+                            const excludedAppIds = tabMasterManager.getLockedHiddenAppIds(tabId => {
+                                const defaultTab = defaultTabsById.get(tabId)
+                                if (!defaultTab) return undefined
+                                return findInReactTree(defaultTab.content, elt => elt?.type === TabAppGrid)?.props?.collection
+                            })
 
                             let patchedTabs: SteamTab[]
 

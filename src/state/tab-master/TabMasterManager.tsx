@@ -20,6 +20,7 @@ import {
     TabSettingsDictionary,
     TabSettings,
     LocalCollectionDict,
+    SteamCollection,
 } from '@types'
 import { SettingsManager } from '@state'
 
@@ -1017,7 +1018,9 @@ export class TabMasterManager {
     /**
      * Collects app IDs belonging to currently locked protected tabs when `hideProtectedGames` is enabled.
      */
-    getLockedHiddenAppIds(): ReadonlySet<number> | null {
+    getLockedHiddenAppIds(
+        getDefaultTabCollection?: (tabId: string) => SteamCollection | undefined
+    ): ReadonlySet<number> | null {
         if (!this.locks.ready || !this.locks.settings.hideProtectedGames) return null
         const hiddenIds = new Set<number>()
         const defaultTabCollectionIds: Record<string, string> = {
@@ -1045,7 +1048,9 @@ export class TabMasterManager {
                 }
             } else {
                 const colId = defaultTabCollectionIds[tab.id]
-                const col = colId ? steamStores.collectionStore.GetCollection(colId) : undefined
+                const col =
+                    (colId ? steamStores.collectionStore.GetCollection(colId) : undefined) ??
+                    getDefaultTabCollection?.(tab.id)
                 const apps = col?.allApps ?? []
                 for (let i = 0; i < apps.length; i++) {
                     hiddenIds.add(apps[i].appid)
