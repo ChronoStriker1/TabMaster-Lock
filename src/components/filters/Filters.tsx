@@ -1,7 +1,6 @@
 import { steamStores } from '../../steamStores'
 import { IconType } from 'react-icons/lib'
 import { MicroSDeckInterop, PluginController } from '@lib'
-import { getSteamFeatureLabel } from './SteamFeatures'
 import { FaCheckCircle, FaHdd, FaSdCard, FaShoppingCart, FaTrophy, FaUserFriends } from 'react-icons/fa'
 import { IoGrid, IoGridOutline } from 'react-icons/io5'
 import { SiSteam, SiSteamdeck } from 'react-icons/si'
@@ -412,15 +411,6 @@ export function steamFrameCompatCategoryToLabel(category: number): string {
 }
 
 /**
- * Gets the label for a provided steam feature.
- * @param feature The feature to get the label for.
- * @returns The label of the provided feature.
- */
-export function steamFeatureToLabel(feature: number): string {
-    return getSteamFeatureLabel(feature)
-}
-
-/**
  * Validates a filter to ensure it will function properly.
  * @param filter The filter to validate.
  * @returns Whether or not the filter passed, and if not, any errors it produced.
@@ -645,24 +635,9 @@ function compileRawFilter(
             const friends = params.friends
             if (friends.length === 0) return params.mode === 'and' ? ALWAYS_TRUE : ALWAYS_FALSE
             const sets = friends.map(friendId => PluginController.getFriendOwnedGamesSet(friendId))
-            if (params.mode === 'and') {
-                if (sets.some(set => !set || set.size === 0)) return ALWAYS_FALSE
-                return app => {
-                    for (let i = 0; i < sets.length; i++) {
-                        if (!sets[i]!.has(app.appid)) return false
-                    }
-                    return true
-                }
-            } else {
-                const nonEmpty = sets.filter((set): set is ReadonlySet<number> => !!set && set.size > 0)
-                if (nonEmpty.length === 0) return ALWAYS_FALSE
-                return app => {
-                    for (let i = 0; i < nonEmpty.length; i++) {
-                        if (nonEmpty[i].has(app.appid)) return true
-                    }
-                    return false
-                }
-            }
+            return params.mode === 'and'
+                ? app => sets.every(set => !!set?.has(app.appid))
+                : app => sets.some(set => !!set?.has(app.appid))
         }
         case 'tags': {
             const params = filterSettings.params as FilterParams<'tags'>
@@ -672,35 +647,8 @@ function compileRawFilter(
             return app => {
                 const storeTags = app.store_tag
                 const override = tagOverrides[app.appid]
-                if (!override) {
-                    if (!storeTags?.length) return false
-                    if (isAnd) {
-                        for (let i = 0; i < tags.length; i++) {
-                            if (!storeTags.includes(tags[i])) return false
-                        }
-                        return true
-                    }
-                    for (let i = 0; i < tags.length; i++) {
-                        if (storeTags.includes(tags[i])) return true
-                    }
-                    return false
-                }
-                if (isAnd) {
-                    for (let i = 0; i < tags.length; i++) {
-                        const tag = tags[i]
-                        const tagSpecific = override[tag]
-                        if (tagSpecific === false) return false
-                        if (tagSpecific !== true && (!storeTags || !storeTags.includes(tag))) return false
-                    }
-                    return true
-                }
-                for (let i = 0; i < tags.length; i++) {
-                    const tag = tags[i]
-                    const tagSpecific = override[tag]
-                    if (tagSpecific === true) return true
-                    if (tagSpecific !== false && storeTags && storeTags.includes(tag)) return true
-                }
-                return false
+                const hasTag = (tag: number) => override?.[tag] ?? storeTags?.includes(tag) ?? false
+                return isAnd ? tags.every(hasTag) : tags.some(hasTag)
             }
         }
         case 'whitelist': {
@@ -753,7 +701,8 @@ function compileRawFilter(
             }
             return isAbove ? app => app.review_percentage >= threshold : app => app.review_percentage <= threshold
         }
-        case 'time played': {
+        case 'time played':
+        case 'recent playtime': {
             const params = filterSettings.params as FilterParams<'time played'>
             const minutesThreshold =
                 params.units === 'minutes'
@@ -761,21 +710,13 @@ function compileRawFilter(
                     : params.units === 'hours'
                       ? params.timeThreshold * 60
                       : params.timeThreshold * 1440
+            const getMinutes =
+                filterSettings.type === 'time played'
+                    ? (app: SteamAppOverview) => app.minutes_playtime_forever
+                    : (app: SteamAppOverview) => app.minutes_playtime_last_two_weeks ?? 0
             return params.condition === 'above'
-                ? app => app.minutes_playtime_forever >= minutesThreshold
-                : app => app.minutes_playtime_forever <= minutesThreshold
-        }
-        case 'recent playtime': {
-            const params = filterSettings.params as FilterParams<'recent playtime'>
-            const minutesThreshold =
-                params.units === 'minutes'
-                    ? params.timeThreshold
-                    : params.units === 'hours'
-                      ? params.timeThreshold * 60
-                      : params.timeThreshold * 1440
-            return params.condition === 'above'
-                ? app => (app.minutes_playtime_last_two_weeks ?? 0) >= minutesThreshold
-                : app => (app.minutes_playtime_last_two_weeks ?? 0) <= minutesThreshold
+                ? app => getMinutes(app) >= minutesThreshold
+                : app => getMinutes(app) <= minutesThreshold
         }
         case 'size on disk': {
             const params = filterSettings.params as FilterParams<'size on disk'>
@@ -848,16 +789,9 @@ function compileRawFilter(
             return app => {
                 const cats = app.store_category
                 if (!cats?.length) return false
-                if (isAnd) {
-                    for (let i = 0; i < features.length; i++) {
-                        if (!cats.includes(features[i])) return false
-                    }
-                    return true
-                }
-                for (let i = 0; i < features.length; i++) {
-                    if (cats.includes(features[i])) return true
-                }
-                return false
+                return isAnd
+                    ? features.every(f => cats.includes(f))
+                    : features.some(f => cats.includes(f))
             }
         }
         case 'achievements': {
@@ -959,7 +893,7 @@ export class Filter {
     }
 
     /**
-     * Compiles a single filter into a fast O(1)/zero-allocation per-app predicate.
+     * Compiles a single filter into a per-app predicate.
      */
     static compile(
         filterSettings: TabFilterSettings<FilterType>,
@@ -981,34 +915,8 @@ export class Filter {
         if (filters.length === 1) return this.compile(filters[0], tagOverrides)
 
         const predicates = filters.map(f => this.compile(f, tagOverrides))
-        if (mode === 'and') {
-            return app => {
-                for (let i = 0; i < predicates.length; i++) {
-                    if (!predicates[i](app)) return false
-                }
-                return true
-            }
-        }
-        return app => {
-            for (let i = 0; i < predicates.length; i++) {
-                if (predicates[i](app)) return true
-            }
-            return false
-        }
-    }
-
-    /**
-     * Checks if a game passes a given filter.
-     * @param filterSettings The filter to run.
-     * @param appOverview The app to check.
-     * @param tagOverrides The tag overrides.
-     * @returns True if the app meets the filter criteria.
-     */
-    static run(
-        filterSettings: TabFilterSettings<FilterType>,
-        appOverview: SteamAppOverview,
-        tagOverrides: TagOverrideDict
-    ): boolean {
-        return this.compile(filterSettings, tagOverrides)(appOverview)
+        return mode === 'and'
+            ? app => predicates.every(p => p(app))
+            : app => predicates.some(p => p(app))
     }
 }
