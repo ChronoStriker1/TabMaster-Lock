@@ -930,3 +930,42 @@ test('install folder filter options preserve bIsDefaultFolder so the default fol
     assert.equal(determineEntryIcon(rgOptions[0]), FaStar)
     assert.equal(determineEntryIcon(rgOptions[1]), FaFolder)
 })
+
+test('parental-only unlocked session relocks on game exit and game launch when enabled', async () => {
+    const settings = {
+        hideLockedTabs: false,
+        hideProtectedGames: false,
+        lockOnTabSwitch: true,
+        lockOnGameLaunch: true,
+        lockOnGameExit: true,
+        autoLockMinutes: 0,
+        parentalMode: true,
+    }
+    const baseLocked = {
+        configured: true,
+        protected: ['secret'],
+        unlocked: [],
+        settings,
+        parentalUnlocked: false,
+    }
+    const locks = controller(async route =>
+        route === 'authenticate_tab'
+            ? { ok: true, status: { ...baseLocked, parentalUnlocked: true } }
+            : baseLocked
+    )
+    await locks.load('account-a')
+    assert.equal(locks.isParentalLocked(), true)
+
+    await locks.authenticate('parental', '', '')
+    assert.equal(locks.isParentalLocked(), false)
+    assert.equal(locks.status.unlocked.length, 0)
+
+    locks.onGameExited()
+    assert.equal(locks.isParentalLocked(), true)
+
+    await locks.authenticate('parental', '', '')
+    assert.equal(locks.isParentalLocked(), false)
+
+    locks.onGameLaunched()
+    assert.equal(locks.isParentalLocked(), true)
+})

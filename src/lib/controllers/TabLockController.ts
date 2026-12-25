@@ -236,7 +236,7 @@ export class TabLockController {
 
     /** Called when a Steam game starts running. */
     onGameLaunched() {
-        if (this.unlockedSet.size === 0) return
+        if (!this.hasUnlockedSession()) return
         if (this.status.settings.lockOnGameLaunch) {
             void this.lock()
         }
@@ -244,7 +244,7 @@ export class TabLockController {
 
     /** Called when a Steam game stops running. */
     onGameExited() {
-        if (this.unlockedSet.size === 0) return
+        if (!this.hasUnlockedSession()) return
         if (this.status.settings.lockOnGameExit) {
             void this.lock()
         }
