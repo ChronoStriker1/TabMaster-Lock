@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import vm from 'node:vm'
@@ -680,4 +681,177 @@ test('Library tab bar omits hidden titles until plugin unlock, including when ev
     assert.deepEqual(titles(), ['All Games'])
     visibleTabsList.shift()
     assert.deepEqual(titles(), ['Library'])
+})
+
+test('days-ago date filters use local calendar midnight across time zones and DST changes', () => {
+    const script = `
+        import assert from 'node:assert/strict'
+        import { readFileSync } from 'node:fs'
+        import vm from 'node:vm'
+        import ts from 'typescript'
+
+        const cases = JSON.parse(process.env.CASES)
+        const source = readFileSync('src/components/filters/Filters.tsx', 'utf8')
+        const { outputText } = ts.transpileModule(source, { compilerOptions: {
+            target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS,
+            jsx: ts.JsxEmit.React, jsxFactory: 'window.SP_REACT.createElement', jsxFragmentFactory: 'Fragment',
+        } })
+        const RealDate = Date
+        let nowMs = 0
+        class FakeDate extends RealDate {
+            constructor(...args) {
+                if (args.length === 0) super(nowMs)
+                else super(...args)
+            }
+            static now() { return nowMs }
+        }
+        const stubIcon = () => null
+        const iconsProxy = new Proxy({}, { get: () => stubIcon })
+        const exports = {}
+        vm.runInNewContext(outputText, {
+            exports,
+            Date: FakeDate,
+            window: {},
+            require: name => {
+                const deps = {
+                    '../../steamStores': { steamStores: { collectionStore: {} } },
+                    'react-icons/lib': {},
+                    'react-icons/fa': iconsProxy,
+                    'react-icons/io5': iconsProxy,
+                    'react-icons/si': iconsProxy,
+                    'react-icons/fa6': iconsProxy,
+                    'react-icons/bs': iconsProxy,
+                    'react-icons/lu': iconsProxy,
+                    'react-icons/md': iconsProxy,
+                    '@cebbinghaus/microsdeck': {},
+                    '@lib': { MicroSDeckInterop: { isInstallOk: () => false }, PluginController: {} },
+                    './SteamFeatures': { getSteamFeatureLabel: () => 'Feature' },
+                    '@utils': { trans_string: (_k, v) => v },
+                    '../../state/settings/SettingsManager': { SettingsManager: { getLocalCollections: () => ({}) } },
+                    '@types': { SdCardParamType: { ANY: 0, INSTALLED: 1 } },
+                }
+                return deps[name]
+            },
+        }, { filename: 'src/components/filters/Filters.tsx' })
+
+        for (const item of cases) {
+            nowMs = RealDate.parse(item.nowIso)
+            const pred = exports.Filter.compile(
+                { type: 'last played', inverted: false, params: { condition: item.condition, daysAgo: item.daysAgo } },
+                {}
+            )
+            for (const check of item.checks) {
+                const rt = Math.floor(RealDate.parse(check.playedIso) / 1000)
+                assert.equal(
+                    pred({ appid: 1, rt_last_time_played: rt }),
+                    check.expected,
+                    item.name + ' / ' + check.playedIso
+                )
+            }
+        }
+    `
+
+    const runTz = (tz, cases) => {
+        execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+            env: { ...process.env, TZ: tz, CASES: JSON.stringify(cases) },
+            stdio: 'pipe',
+        })
+    }
+
+    runTz('America/New_York', [
+        {
+            name: 'UTC-5 evening Dec 24 above daysAgo=0',
+            nowIso: '2026-12-25T01:00:00Z',
+            condition: 'above',
+            daysAgo: 0,
+            checks: [
+                { playedIso: '2026-12-24T04:59:59Z', expected: false },
+                { playedIso: '2026-12-24T05:00:00Z', expected: true },
+                { playedIso: '2026-12-25T00:00:00Z', expected: true },
+            ],
+        },
+        {
+            name: 'UTC-5 evening Dec 24 below daysAgo=0',
+            nowIso: '2026-12-25T01:00:00Z',
+            condition: 'below',
+            daysAgo: 0,
+            checks: [
+                { playedIso: '2026-12-25T04:59:59Z', expected: true },
+                { playedIso: '2026-12-25T05:00:00Z', expected: false },
+            ],
+        },
+        {
+            name: 'DST spring forward Mar 8 evening above daysAgo=0',
+            nowIso: '2026-03-09T02:00:00Z',
+            condition: 'above',
+            daysAgo: 0,
+            checks: [
+                { playedIso: '2026-03-08T04:59:59Z', expected: false },
+                { playedIso: '2026-03-08T05:00:00Z', expected: true },
+            ],
+        },
+        {
+            name: 'DST spring forward Mar 8 evening below daysAgo=0',
+            nowIso: '2026-03-09T02:00:00Z',
+            condition: 'below',
+            daysAgo: 0,
+            checks: [
+                { playedIso: '2026-03-09T03:59:59Z', expected: true },
+                { playedIso: '2026-03-09T04:00:00Z', expected: false },
+            ],
+        },
+        {
+            name: 'DST spring forward Mar 8 evening above daysAgo=1',
+            nowIso: '2026-03-09T02:00:00Z',
+            condition: 'above',
+            daysAgo: 1,
+            checks: [
+                { playedIso: '2026-03-07T04:59:59Z', expected: false },
+                { playedIso: '2026-03-07T05:00:00Z', expected: true },
+            ],
+        },
+        {
+            name: 'DST fall back Nov 1 evening above daysAgo=0',
+            nowIso: '2026-11-02T03:00:00Z',
+            condition: 'above',
+            daysAgo: 0,
+            checks: [
+                { playedIso: '2026-11-01T03:59:59Z', expected: false },
+                { playedIso: '2026-11-01T04:00:00Z', expected: true },
+            ],
+        },
+        {
+            name: 'DST fall back Nov 1 evening below daysAgo=0',
+            nowIso: '2026-11-02T03:00:00Z',
+            condition: 'below',
+            daysAgo: 0,
+            checks: [
+                { playedIso: '2026-11-02T04:59:59Z', expected: true },
+                { playedIso: '2026-11-02T05:00:00Z', expected: false },
+            ],
+        },
+    ])
+
+    runTz('Asia/Tokyo', [
+        {
+            name: 'UTC+9 early morning Dec 25 above daysAgo=0',
+            nowIso: '2026-12-24T17:00:00Z',
+            condition: 'above',
+            daysAgo: 0,
+            checks: [
+                { playedIso: '2026-12-24T14:59:59Z', expected: false },
+                { playedIso: '2026-12-24T15:00:00Z', expected: true },
+            ],
+        },
+        {
+            name: 'UTC+9 early morning Dec 25 below daysAgo=0',
+            nowIso: '2026-12-24T17:00:00Z',
+            condition: 'below',
+            daysAgo: 0,
+            checks: [
+                { playedIso: '2026-12-25T14:59:59Z', expected: true },
+                { playedIso: '2026-12-25T15:00:00Z', expected: false },
+            ],
+        },
+    ])
 })

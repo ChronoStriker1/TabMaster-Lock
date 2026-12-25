@@ -600,8 +600,8 @@ function compileDatePredicate(
         const today = new Date()
         const daysAgo = params.daysAgo ?? 0
         thresholdMs = isAbove
-            ? new Date(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - daysAgo).getTime()
-            : new Date(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1 - daysAgo).getTime()
+            ? new Date(today.getFullYear(), today.getMonth(), today.getDate() - daysAgo).getTime()
+            : new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1 - daysAgo).getTime()
     }
 
     return isAbove
