@@ -27,6 +27,34 @@ import {
 } from '@types'
 import { SettingsManager } from '@state'
 
+export function getMatchingApps(
+    filters: TabFilterSettings<FilterType>[],
+    filtersMode: LogicalMode,
+    categoriesToInclude: number
+): SteamAppOverview[] | null {
+    const included = getIncludedCategoriesFromBitField(categoriesToInclude)
+    const visibility = included.hidden ? 'allApps' : 'visibleApps'
+    const appTypeMap = steamStores.collectionStore?.appTypeCollectionMap
+    if (!appTypeMap) return null
+
+    const matches = Filter.compileGroup(filters, filtersMode, SettingsManager.getTagOverrides())
+    const appsList: SteamAppOverview[] = []
+
+    for (const category of ['games', 'music', 'software'] as const) {
+        if (!included[category]) continue
+        const source = appTypeMap.get(`type-${category}`)?.[visibility]
+        if (!source?.length) continue
+        for (let i = 0; i < source.length; i++) {
+            const appItem = source[i]
+            if (matches(appItem)) {
+                appsList.push(appItem)
+            }
+        }
+    }
+
+    return appsList
+}
+
 /**
  * Wrapper for injecting custom tabs.
  */
@@ -155,33 +183,10 @@ export class CustomTabContainer implements TabContainer {
      * @param oldTabName The old tab name for handling the display collection, if it changed.
      */
     buildCollection(oldTabName?: string) {
-        const tagOverrides = SettingsManager.getTagOverrides()
-
-        const included = getIncludedCategoriesFromBitField(this.categoriesToInclude)
-        const visibility = included.hidden ? 'allApps' : 'visibleApps'
-        const appTypeMap = steamStores.collectionStore.appTypeCollectionMap
-
-        const sources: SteamAppOverview[][] = []
-        for (const category of ['games', 'music', 'software'] as const) {
-            if (included[category]) {
-                const col = appTypeMap.get(`type-${category}`)?.[visibility]
-                if (col?.length) sources.push(col)
-            }
-        }
-
-        const matches = Filter.compileGroup(this.filters, this.filtersMode, tagOverrides)
-        const appsList: SteamAppOverview[] = []
+        const appsList = getMatchingApps(this.filters, this.filtersMode, this.categoriesToInclude) ?? []
         const appMap = new Map<AppId, SteamAppOverview>()
-
-        for (let s = 0; s < sources.length; s++) {
-            const source = sources[s]
-            for (let i = 0; i < source.length; i++) {
-                const appItem = source[i]
-                if (matches(appItem)) {
-                    appsList.push(appItem)
-                    appMap.set(appItem.appid, appItem)
-                }
-            }
+        for (let i = 0; i < appsList.length; i++) {
+            appMap.set(appsList[i].appid, appsList[i])
         }
 
         this.collection.allApps = appsList

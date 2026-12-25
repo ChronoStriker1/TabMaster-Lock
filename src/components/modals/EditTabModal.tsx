@@ -12,10 +12,9 @@ import {
     showModal,
 } from '@decky/ui'
 import { useState, useEffect, useMemo, Fragment } from 'react'
-import { Filter, FilterDefaultParams, isValidParams } from '../filters/Filters'
+import { FilterDefaultParams, isValidParams } from '../filters/Filters'
 import { PythonInterop } from '@lib'
-import { SettingsManager, TabMasterContextProvider, TabMasterManager, CustomTabContainer } from '@state'
-import { steamStores } from '../../steamStores'
+import { TabMasterContextProvider, TabMasterManager, CustomTabContainer, getMatchingApps } from '@state'
 import { ModalStyles } from '../styles/ModalStyles'
 import { FiltersPanel } from '../filters/FiltersPanel'
 import {
@@ -85,23 +84,7 @@ export const EditTabModal = ({
 
     const matchingAppCount = useMemo(() => {
         if (topLevelFilters.length === 0 || !canAddFilter) return null
-        const { hidden, games, music, software } = getIncludedCategoriesFromBitField(catsToInclude)
-        const visibility = hidden ? 'allApps' : 'visibleApps'
-        const appTypeMap = steamStores.collectionStore?.appTypeCollectionMap
-        if (!appTypeMap) return null
-        const matches = Filter.compileGroup(topLevelFilters, topLevelLogicMode, SettingsManager.getTagOverrides())
-        let count = 0
-        const checkList = (colKey: 'type-games' | 'type-music' | 'type-software') => {
-            const apps = appTypeMap.get(colKey)?.[visibility]
-            if (!apps) return
-            for (let i = 0; i < apps.length; i++) {
-                if (matches(apps[i])) count++
-            }
-        }
-        if (games) checkList('type-games')
-        if (music) checkList('type-music')
-        if (software) checkList('type-software')
-        return count
+        return getMatchingApps(topLevelFilters, topLevelLogicMode, catsToInclude)?.length ?? null
     }, [topLevelFilters, topLevelLogicMode, catsToInclude, canAddFilter])
     const nameInputElement = (
         <TextField
