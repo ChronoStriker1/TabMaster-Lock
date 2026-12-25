@@ -1,6 +1,11 @@
 import { steamStores } from '../steamStores'
 import { SteamAppOverview, SteamCollection } from '@types'
 
+export function countAppsWithToolsFilter(apps: SteamAppOverview[] | undefined, appFilter: any): number {
+    if (!apps) return 0
+    return appFilter?.Matches ? apps.filter(app => appFilter.Matches(app)).length : apps.length
+}
+
 /**
  * Creates a non-mutating SteamCollection view that excludes a set of app IDs (e.g. games in locked tabs).
  */
@@ -19,16 +24,7 @@ export function createFilteredCollectionView(
         allApps,
         visibleApps,
         apps,
-        GetAppCountWithToolsFilter: appFilter => {
-            if (appFilter && appFilter.Matches) {
-                let count = 0
-                for (let i = 0; i < visibleApps.length; i++) {
-                    if (appFilter.Matches(visibleApps[i])) count++
-                }
-                return count
-            }
-            return visibleApps.length
-        },
+        GetAppCountWithToolsFilter: appFilter => countAppsWithToolsFilter(visibleApps, appFilter),
     }
 }
 

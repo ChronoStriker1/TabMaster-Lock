@@ -60,21 +60,6 @@ export function getNonBigIntUserId(low: number, high: number): number {
     return Number(getSteamIdFromParts(low, high) - 76561197960265728n)
 }
 
-const DEFAULT_TAB_IDS = new Set([
-    'DeckGames',
-    'GreatOnDeck',
-    'GreatOnMachine',
-    'GreatOnFrame',
-    'SteamOSCompatible',
-    'AllGames',
-    'Installed',
-    'ReadyToPlay',
-    'Favorites',
-    'Collections',
-    'DesktopApps',
-    'Soundtracks',
-])
-
 /**
  * Returns a fresh localized default tab settings dictionary so callers never mutate shared state.
  */
@@ -145,6 +130,7 @@ export function getDefaultTabsSettings(): TabSettingsDictionary {
  */
 export function validateTabStructure(tabs: TabSettingsDictionary): boolean {
     if (!tabs || typeof tabs !== 'object' || Array.isArray(tabs)) return false
+    const defaultTabs = getDefaultTabsSettings()
     return Object.values(tabs).every((tab: TabSettings) => {
         if (!tab || typeof tab !== 'object') return false
         if (tab.filters !== undefined) {
@@ -154,7 +140,7 @@ export function validateTabStructure(tabs: TabSettingsDictionary): boolean {
                 return !!filter && typeof filter === 'object' && filter.type !== undefined
             })
         } else {
-            return DEFAULT_TAB_IDS.has(tab.id)
+            return tab.id === 'DeckGames' || tab.id in defaultTabs
         }
     })
 }

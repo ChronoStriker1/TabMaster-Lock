@@ -52,6 +52,17 @@ const showRestartConfirm = () => {
     )
 }
 
+const toolbarButtonStyle = {
+    height: '40px',
+    width: '38px',
+    minWidth: 0,
+    padding: '10px',
+    marginLeft: 'auto',
+    display: 'flex',
+    justifyContent: 'center',
+    alignItems: 'center',
+}
+
 /**
  * The Quick Access Menu content for TabMaster.
  */
@@ -193,16 +204,7 @@ export const QuickAccessContent = ({}) => {
                             <Focusable className='add-tab-btn'>
                                 <DialogButton
                                     disabled={!tabMasterManager.hasSettingsLoaded}
-                                    style={{
-                                        height: '40px',
-                                        width: '38px',
-                                        minWidth: 0,
-                                        padding: '10px',
-                                        marginLeft: 'auto',
-                                        display: 'flex',
-                                        justifyContent: 'center',
-                                        alignItems: 'center',
-                                    }}
+                                    style={toolbarButtonStyle}
                                     onClick={() => requireParentalUnlock(locks, () => showModalNewTab(tabMasterManager))}
                                     onOKActionDescription={t('LABEL_ADD_TAB', 'Add Tab')}
                                 >
@@ -212,16 +214,7 @@ export const QuickAccessContent = ({}) => {
                             <Focusable className='add-tab-btn' style={{ marginLeft: '6px' }}>
                                 <DialogButton
                                     disabled={!tabMasterManager.hasSettingsLoaded}
-                                    style={{
-                                        height: '40px',
-                                        width: '38px',
-                                        minWidth: 0,
-                                        padding: '10px',
-                                        marginLeft: 'auto',
-                                        display: 'flex',
-                                        justifyContent: 'center',
-                                        alignItems: 'center',
-                                    }}
+                                    style={toolbarButtonStyle}
                                     onOKActionDescription={t('LABEL_ADD_QUICK_TAB', 'Add Quick Tab')}
                                     onClick={() =>
                                         requireParentalUnlock(locks, () =>
@@ -240,16 +233,7 @@ export const QuickAccessContent = ({}) => {
                             <Focusable className='add-tab-btn' style={{ marginLeft: '6px' }}>
                                 <DialogButton
                                     disabled={!tabMasterManager.hasSettingsLoaded}
-                                    style={{
-                                        height: '40px',
-                                        width: '38px',
-                                        minWidth: 0,
-                                        padding: '10px',
-                                        marginLeft: 'auto',
-                                        display: 'flex',
-                                        justifyContent: 'center',
-                                        alignItems: 'center',
-                                    }}
+                                    style={toolbarButtonStyle}
                                     onOKActionDescription={t('LABEL_VIEW_SHARED_TABS', 'View Shared Tabs')}
                                     onClick={() =>
                                         requireParentalUnlock(locks, () => showModalSharedTabs(tabMasterManager))
@@ -261,16 +245,7 @@ export const QuickAccessContent = ({}) => {
                             <Focusable className='add-tab-btn' style={{ marginLeft: '6px' }}>
                                 <DialogButton
                                     disabled={!tabMasterManager.hasSettingsLoaded}
-                                    style={{
-                                        height: '40px',
-                                        width: '38px',
-                                        minWidth: 0,
-                                        padding: '10px',
-                                        marginLeft: 'auto',
-                                        display: 'flex',
-                                        justifyContent: 'center',
-                                        alignItems: 'center',
-                                    }}
+                                    style={toolbarButtonStyle}
                                     onOKActionDescription='Import Tab'
                                     onClick={() => requireParentalUnlock(locks, () => void handleImportTab())}
                                 >
@@ -280,16 +255,7 @@ export const QuickAccessContent = ({}) => {
                             <Focusable className='add-tab-btn' style={{ marginLeft: '6px' }}>
                                 <DialogButton
                                     disabled={!tabMasterManager.hasSettingsLoaded}
-                                    style={{
-                                        height: '40px',
-                                        width: '38px',
-                                        minWidth: 0,
-                                        padding: '10px',
-                                        marginLeft: 'auto',
-                                        display: 'flex',
-                                        justifyContent: 'center',
-                                        alignItems: 'center',
-                                    }}
+                                    style={toolbarButtonStyle}
                                     onOKActionDescription={t('LABEL_RESTORE_SETTINGS', 'Restore Settings')}
                                     onClick={() => requireParentalUnlock(locks, () => void handleRestorePrompt())}
                                 >
@@ -299,17 +265,7 @@ export const QuickAccessContent = ({}) => {
                             <Focusable className='add-tab-btn' style={{ marginLeft: '6px' }}>
                                 <DialogButton
                                     disabled={!tabMasterManager.hasSettingsLoaded}
-                                    style={{
-                                        height: '40px',
-                                        width: '38px',
-                                        minWidth: 0,
-                                        padding: '10px',
-                                        marginLeft: 'auto',
-                                        display: 'flex',
-                                        justifyContent: 'center',
-                                        alignItems: 'center',
-                                        marginRight: '8px',
-                                    }}
+                                    style={{ ...toolbarButtonStyle, marginRight: '8px' }}
                                     onOKActionDescription={'Backup Settings'}
                                     onClick={handleBackupPrompt}
                                 >

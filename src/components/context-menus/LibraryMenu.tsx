@@ -17,13 +17,13 @@ import { LibraryMenuStyles } from '../styles/LibraryMenuStyles'
 import { DestructiveModal } from '../generic/DestructiveModal'
 import { PresetMenuItems } from './PresetMenu'
 import { TabListLabel } from '../other/TabListLabel'
-import { MicroSDeckInterop, PythonInterop } from '@lib'
+import { MicroSDeckInterop } from '@lib'
 import { TabProfilesSubMenu } from './TabProfileMenu'
 import { TabIdEntryType } from '../qam/QuickAccessContent'
 import { showAddCollectionModal } from '../modals/AddCollectionModal'
 import { TabLockMenu } from '../locks/TabLockMenu'
 import { showTabPin, useTabLocks } from '../locks/PinScreen'
-import { trans_string as t } from '@utils'
+import { exportCustomTab, trans_string as t } from '@utils'
 import { TabContainer } from '@types'
 
 export interface LibraryMenuProps {
@@ -84,31 +84,6 @@ const LibraryMenuItems = ({ selectedTabId, closeMenu, isMicroSDeckInstalled }: L
                 </MenuItem>
             </>
         )
-    }
-
-    const handleExportTab = async () => {
-        if (!isCustomTab || !tabContainer) return
-        const customTab = tabContainer as CustomTabContainer
-        const folder = await PythonInterop.openFolder()
-        if (folder instanceof Error) return
-        const exported = await PythonInterop.exportTab(folder, {
-            id: customTab.id,
-            title: customTab.title,
-            position: customTab.position,
-            filters: customTab.filters,
-            filtersMode: customTab.filtersMode,
-            categoriesToInclude: customTab.categoriesToInclude,
-            autoHide: customTab.autoHide,
-            visibleToOthers: customTab.visibleToOthers,
-            displayAsCollection: customTab.displayAsCollection,
-            sortByOverride: customTab.sortByOverride,
-            flattenGroups: customTab.flattenGroups,
-        })
-        if (exported === true) {
-            PythonInterop.toast('Tab Exported', `Exported "${customTab.title}".`)
-        } else {
-            PythonInterop.toast('Export Failed', `Could not export "${customTab.title}".`)
-        }
     }
 
     return (
@@ -213,7 +188,7 @@ const LibraryMenuItems = ({ selectedTabId, closeMenu, isMicroSDeckInstalled }: L
             {isCustomTab && (
                 <MenuItem
                     onOKActionDescription={`Export "${tabTitle}" to JSON`}
-                    onClick={() => void handleExportTab()}
+                    onClick={() => void exportCustomTab(tabContainer as CustomTabContainer)}
                 >
                     Export Tab
                 </MenuItem>

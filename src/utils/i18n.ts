@@ -153,11 +153,6 @@ export const LANGS: Record<string, LanguageConfig> = {
         strings: hu,
         credit: [],
     },
-    th: {
-        name: 'ไทย',
-        strings: {},
-        credit: [],
-    },
     // bg: {
     //   name: 'български език',
     //   strings: bg,

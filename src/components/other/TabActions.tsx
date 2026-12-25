@@ -7,8 +7,7 @@ import { DestructiveModal } from '../generic/DestructiveModal'
 import { showAddCollectionModal } from '../modals/AddCollectionModal'
 import { TabLockMenu } from '../locks/TabLockMenu'
 import { requireParentalUnlock, showTabPin, useTabLocks } from '../locks/PinScreen'
-import { PythonInterop } from '@lib'
-import { trans_string as t } from '@utils'
+import { exportCustomTab, trans_string as t } from '@utils'
 import { TabContainer } from '@types'
 
 interface TabActionsContextMenuProps {
@@ -35,30 +34,6 @@ export const TabActionsContextMenu = ({ tabContainer, tabMasterManager }: TabAct
             </Menu>
         )
     }
-    const handleExportTab = async () => {
-        if (!tabContainer.filters) return
-        const customTab = tabContainer as CustomTabContainer
-        const folder = await PythonInterop.openFolder()
-        if (folder instanceof Error) return
-        const exported = await PythonInterop.exportTab(folder, {
-            id: customTab.id,
-            title: customTab.title,
-            position: customTab.position,
-            filters: customTab.filters,
-            filtersMode: customTab.filtersMode,
-            categoriesToInclude: customTab.categoriesToInclude,
-            autoHide: customTab.autoHide,
-            visibleToOthers: customTab.visibleToOthers,
-            displayAsCollection: customTab.displayAsCollection,
-            sortByOverride: customTab.sortByOverride,
-            flattenGroups: customTab.flattenGroups,
-        })
-        if (exported === true) {
-            PythonInterop.toast('Tab Exported', `Exported "${customTab.title}".`)
-        } else {
-            PythonInterop.toast('Export Failed', `Could not export "${customTab.title}".`)
-        }
-    }
     const menuItems = [
         <MenuItem onSelected={() => requireParentalUnlock(locks, () => tabMasterManager.hideTab(tabContainer.id))}>
             {t('LABEL_HIDE_TAB', 'Hide')}
@@ -75,7 +50,7 @@ export const TabActionsContextMenu = ({ tabContainer, tabMasterManager }: TabAct
 
     if (tabContainer.filters) {
         menuItems.unshift(
-            <MenuItem onSelected={() => void handleExportTab()}>Export Tab</MenuItem>
+            <MenuItem onSelected={() => void exportCustomTab(tabContainer as CustomTabContainer)}>Export Tab</MenuItem>
         )
 
         menuItems.unshift(
