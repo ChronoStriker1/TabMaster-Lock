@@ -56,6 +56,26 @@ def _validate_lock_settings(raw):
   return validated
 
 
+def _write_json_atomic(path: str, data, prefix: str, **dump_kwargs) -> None:
+  dest_dir = os.path.dirname(path) or "."
+  os.makedirs(dest_dir, exist_ok=True)
+  temporary = None
+  try:
+    fd, temporary = tempfile.mkstemp(prefix=prefix, dir=dest_dir)
+    with os.fdopen(fd, "w", encoding="utf-8") as target:
+      json.dump(data, target, **dump_kwargs)
+      target.flush()
+      os.fsync(target.fileno())
+    os.replace(temporary, path)
+    temporary = None
+  finally:
+    if temporary and os.path.exists(temporary):
+      try:
+        os.unlink(temporary)
+      except OSError:
+        pass
+
+
 class TabLocks:
   """Backend-only PIN verifier. No PINs or verifiers enter normal tab backups."""
   def __init__(self, directory):
@@ -117,17 +137,7 @@ class TabLocks:
                           n=16384, r=8, p=1, dklen=32).hex()
 
   def persist(self, users):
-    os.makedirs(os.path.dirname(self.path), exist_ok=True)
-    fd, temporary = tempfile.mkstemp(prefix=".tab-locks-", dir=os.path.dirname(self.path))
-    try:
-      with os.fdopen(fd, "w", encoding="utf-8") as target:
-        json.dump(users, target)
-        target.flush()
-        os.fsync(target.fileno())
-      os.replace(temporary, self.path)
-    finally:
-      if os.path.exists(temporary):
-        os.unlink(temporary)
+    _write_json_atomic(self.path, users, prefix=".tab-locks-")
     self.users = users
 
   async def authenticate(self, user_id, action, tab_id, pin, new_pin=None, lock_settings=None):
@@ -165,8 +175,6 @@ class TabLocks:
         validated_settings = None
 
       if action == "clear":
-        if generation != self.generation or self.user_id != user_id:
-          return {"ok": False, "message": "Session changed. Please try again."}
         next_users = {uid: rec for uid, rec in self.users.items() if uid != user_id}
         self.persist(next_users)
         self.lock()
@@ -313,27 +321,12 @@ class Plugin:
     """
     await self._wait_until_ready()
 
-    dest_dir = os.path.dirname(dest_path) or "."
-    temporary = None
     try:
-      os.makedirs(dest_dir, exist_ok=True)
-      fd, temporary = tempfile.mkstemp(prefix=".tabmaster-backup-", dir=dest_dir)
-      with os.fdopen(fd, 'w', encoding='utf-8') as settings_file:
-        json.dump(self.settings.settings, settings_file, ensure_ascii=False, indent=4)
-        settings_file.flush()
-        os.fsync(settings_file.fileno())
-      os.replace(temporary, dest_path)
-      temporary = None
+      _write_json_atomic(dest_path, self.settings.settings, prefix=".tabmaster-backup-", ensure_ascii=False, indent=4)
       return True
     except Exception as exc:
       error(f"Backup settings failed: {exc}")
       return False
-    finally:
-      if temporary and os.path.exists(temporary):
-        try:
-          os.unlink(temporary)
-        except OSError:
-          pass
   
   async def backup_default_dir(self, name: str) -> bool:
     await self._wait_until_ready()
@@ -354,28 +347,13 @@ class Plugin:
     """Atomically exports a single custom tab definition to JSON (never includes locks/PINs)."""
     if not isinstance(tab_data, dict):
       return False
-    dest_dir = os.path.dirname(dest_path) or "."
-    temporary = None
     try:
-      os.makedirs(dest_dir, exist_ok=True)
       payload = {"tabmasterExportVersion": 1, "tab": tab_data}
-      fd, temporary = tempfile.mkstemp(prefix=".tabmaster-export-", dir=dest_dir)
-      with os.fdopen(fd, "w", encoding="utf-8") as target:
-        json.dump(payload, target, ensure_ascii=False, indent=2)
-        target.flush()
-        os.fsync(target.fileno())
-      os.replace(temporary, dest_path)
-      temporary = None
+      _write_json_atomic(dest_path, payload, prefix=".tabmaster-export-", ensure_ascii=False, indent=2)
       return True
     except Exception as exc:
       error(f"Export tab failed: {exc}")
       return False
-    finally:
-      if temporary and os.path.exists(temporary):
-        try:
-          os.unlink(temporary)
-        except OSError:
-          pass
 
   async def import_tab_json(self, source_path: str) -> dict | None:
     """Reads and validates a single exported custom tab JSON file."""
@@ -439,17 +417,11 @@ class Plugin:
     log(f"active user id: {user_id}")
     await self._wait_until_ready()
     Plugin.user_id = user_id
-    # Wait for backend initialization before accepting any unlock operation.
     self._require_locks().activate(user_id)
 
     if user_id not in Plugin.users_dict:
       log(f"User {user_id} had no settings.")
-
-      Plugin.users_dict[user_id] = {
-        "tabs": {},
-        "friends": [],
-        "friendsGames": {}
-      }
+      self._ensure_user_entry(user_id)
       await Plugin.set_setting(self, "usersDict", Plugin.users_dict)
 
     return "tabs" in Plugin.settings.settings
@@ -597,14 +569,6 @@ class Plugin:
     """
     Plugin.settings.setSetting(key, value)
     return value
-  
-  def del_setting(self, key) -> None:
-    """
-    Deletes the specified setting in the json
-    """
-    if key in Plugin.settings.settings:
-      del Plugin.settings.settings[key]
-      Plugin.settings.commit()
 
   # Asyncio-compatible long-running code, executed in a task when the plugin is loaded
   async def _main(self):
