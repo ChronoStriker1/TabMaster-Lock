@@ -18,7 +18,6 @@ import {
     FriendStoreEntry,
     LogicalMode,
     TabSettingsDictionary,
-    TabSettings,
     LocalCollectionDict,
     SteamCollection,
 } from '@types'
@@ -1042,23 +1041,9 @@ export class TabMasterManager {
         const allTabsSettings: TabSettingsDictionary = {}
 
         this.tabsMap.forEach(tabContainer => {
-            const tabSettings: TabSettings = tabContainer.filters
-                ? {
-                      id: tabContainer.id,
-                      title: tabContainer.title,
-                      position: tabContainer.position,
-                      filters: tabContainer.filters,
-                      filtersMode: (tabContainer as CustomTabContainer).filtersMode,
-                      categoriesToInclude: (tabContainer as CustomTabContainer).categoriesToInclude,
-                      autoHide: (tabContainer as CustomTabContainer).autoHide,
-                      visibleToOthers: (tabContainer as CustomTabContainer).visibleToOthers,
-                      displayAsCollection: (tabContainer as CustomTabContainer).displayAsCollection,
-                      sortByOverride: (tabContainer as CustomTabContainer).sortByOverride,
-                      flattenGroups: (tabContainer as CustomTabContainer).flattenGroups,
-                  }
+            allTabsSettings[tabContainer.id] = tabContainer.filters
+                ? (tabContainer as CustomTabContainer).toSettings()
                 : tabContainer
-
-            allTabsSettings[tabContainer.id] = tabSettings
         })
         void PythonInterop.setTabs(allTabsSettings)
     }

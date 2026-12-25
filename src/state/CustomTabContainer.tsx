@@ -16,6 +16,7 @@ import {
     TabFilterSettings,
     FilterType,
     TabContainer,
+    TabSettings,
     SteamCollection,
     LogicalMode,
     TabAppGridComponent,
@@ -236,6 +237,22 @@ export class CustomTabContainer implements TabContainer {
      */
     containsFilterType(...filterTypes: FilterType[]) {
         return filtersHaveType(this.filters, ...filterTypes)
+    }
+
+    toSettings(): TabSettings {
+        return {
+            id: this.id,
+            title: this.title,
+            position: this.position,
+            filters: this.filters,
+            filtersMode: this.filtersMode,
+            categoriesToInclude: this.categoriesToInclude,
+            autoHide: this.autoHide,
+            visibleToOthers: this.visibleToOthers,
+            displayAsCollection: this.displayAsCollection,
+            sortByOverride: this.sortByOverride,
+            flattenGroups: this.flattenGroups,
+        }
     }
 
     /**
