@@ -362,7 +362,7 @@ class Plugin:
         data = json.load(source)
       if not isinstance(data, dict):
         return None
-      tab = data.get("tab") if "tab" in data else data
+      tab = data.get("tab")
       if (not isinstance(tab, dict)
           or not isinstance(tab.get("title"), str)
           or not isinstance(tab.get("filters"), list)):
