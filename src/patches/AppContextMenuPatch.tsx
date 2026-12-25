@@ -105,12 +105,6 @@ function findLibraryContextMenu(value: unknown): boolean {
     )
 }
 
-function safeUnpatch(patch: Patch | undefined) {
-    if (patch && !(patch as any).hasUnpatched) {
-        patch.unpatch()
-    }
-}
-
 /**
  * Patches the game context menu to add the local collections submenu.
  * Adapted from the SteamGridDB Decky plugin.
@@ -208,9 +202,9 @@ export function patchAppContextMenu() {
     )
 
     patches.unpatch = () => {
-        safeUnpatch(patches.outer)
-        safeUnpatch(patches.inner)
-        patches.extras.forEach(safeUnpatch)
+        patches.outer?.unpatch()
+        patches.inner?.unpatch()
+        patches.extras.forEach(patch => patch.unpatch())
         patches.extras = []
     }
 

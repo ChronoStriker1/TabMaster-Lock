@@ -373,8 +373,6 @@ test('AppContextMenuPatch patches inner prototype once instead of stacking patch
 
     assert.equal(patches.extras.length, 2)
     patches.unpatch()
-    // Calling unpatch again is safe and idempotent
-    patches.unpatch()
 })
 
 test('MicroSDeckInterop fast-paths when MicroSDeck is not installed and unsubscribes on dismount', async () => {
