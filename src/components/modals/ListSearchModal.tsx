@@ -11,10 +11,9 @@ import {
     GamepadEvent,
     GamepadButton,
 } from '@decky/ui'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { IconType } from 'react-icons/lib'
 import { FixedSizeList as List } from 'react-window'
-import AutoSizer from 'react-virtualized-auto-sizer'
 import { FaMagnifyingGlass } from 'react-icons/fa6'
 import { BaseModalProps, CustomDropdown } from '../generic/CustomDropdown'
 import { ListSearchModalStyles } from '../styles/ListSearchModalStyles'
@@ -32,6 +31,38 @@ export type ListSearchModalProps = {
 const iconStyles = {
     paddingRight: '10px',
     width: '1em',
+}
+
+function AutoSizedContainer({
+    children,
+}: {
+    children: (size: { width: number; height: number }) => JSX.Element | null
+}) {
+    const containerRef = useRef<HTMLDivElement>(null)
+    const [size, setSize] = useState({ width: 0, height: 0 })
+
+    useLayoutEffect(() => {
+        const node = containerRef.current
+        if (!node) return
+
+        const update = () => {
+            const width = node.clientWidth
+            const height = node.clientHeight
+            setSize(prev => (prev.width === width && prev.height === height ? prev : { width, height }))
+        }
+        update()
+
+        if (typeof ResizeObserver === 'undefined') return
+        const observer = new ResizeObserver(update)
+        observer.observe(node)
+        return () => observer.disconnect()
+    }, [])
+
+    return (
+        <div ref={containerRef} style={{ width: '100%', height: '100%', flex: '1 1 auto' }}>
+            {size.width > 0 && size.height > 0 ? children(size) : null}
+        </div>
+    )
 }
 
 export const ListSearchModal = ({
@@ -153,7 +184,7 @@ export const ListSearchModal = ({
                                     key={filteredList.length}
                                     {...actionButtonProps}
                                 >
-                                    <AutoSizer>
+                                    <AutoSizedContainer>
                                         {({ height, width }) => (
                                             <List
                                                 width={width}
@@ -167,7 +198,7 @@ export const ListSearchModal = ({
                                                 {ListEntry}
                                             </List>
                                         )}
-                                    </AutoSizer>
+                                    </AutoSizedContainer>
                                 </Focusable>
                             </PanelSection>
                             <div className='more-below-arrow'>
