@@ -855,3 +855,78 @@ test('days-ago date filters use local calendar midnight across time zones and DS
         },
     ])
 })
+
+test('install folder filter options preserve bIsDefaultFolder so the default folder shows a star icon', () => {
+    const FaStar = () => 'star'
+    const FaFolder = () => 'folder'
+    const stub = () => null
+    const iconsProxy = new Proxy({ FaStar, FaFolder }, { get: (t, p) => (p in t ? t[p] : stub) })
+    const createElement = (type, props, ...children) => ({ type, props, children })
+
+    const { FilterOptions } = loadTs('src/components/filters/FilterOptions.tsx', {
+        '../../steamStores': { steamStores: { collectionStore: {} } },
+        '@decky/ui': {
+            ButtonItem: stub, Dropdown: stub, Field: stub, Focusable: stub,
+            TextField: stub, ToggleField: stub, showModal: stub,
+        },
+        react: { Fragment: 'fragment', useState: v => [v, stub], useMemo: fn => fn() },
+        'react-icons/fa6': iconsProxy,
+        'react-icons/fa': iconsProxy,
+        'react-icons/md': iconsProxy,
+        'react-icons/io5': iconsProxy,
+        'react-icons/lib': {},
+        './Filters': {
+            compatCategoryToLabel: stub,
+            steamFrameCompatCategoryToLabel: stub,
+            steamMachineCompatCategoryToLabel: stub,
+            steamOSCompatCategoryToLabel: stub,
+        },
+        '@state': { SettingsManager: {}, TabMasterContextProvider: stub, useTabMasterContext: stub },
+        '../multi-selects/ModeMultiSelect': { ModeMultiSelect: stub },
+        '../modals/EditMergeFilterModal': { EditMergeFilterModal: stub },
+        '../multi-selects/MultiSelect': { MultiSelect: stub },
+        './FilterPreview': { FilterPreview: stub },
+        '../generic/Slider': { Slider: stub },
+        './SteamFeatures': { getSteamFeatureLabel: stub, STEAM_FEATURES_TO_RENDER: [] },
+        '@lib': { MicroSDeckInterop: { isInstallOk: () => false } },
+        '../modals/ListSearchModal': { ListSearchDropdown: stub },
+        '@utils': {
+            trans_string: (_k, v) => v,
+            getLogicalMode: stub,
+            getReviewScoreFilterLabel: stub,
+            getLeastMostThresholdOptions: stub,
+            getTimeOptions: stub,
+            getTimePlayed: stub,
+            getAchievementDisplayData: stub,
+            getAchievementOptions: stub,
+            getSizeOnDiskDisplayData: stub,
+            getAppIconType: stub,
+            getAllOverviewsFromTypes: stub,
+        },
+        '@types': { SdCardParamType: { ANY: 0, INSTALLED: 1 } },
+        './utils/DateFilterOptions': { DateFilterOptions: stub },
+    }, {
+        window: { SP_REACT: { createElement } },
+        installFolderStore: {
+            AllInstallFolders: [
+                { strDriveName: '/home/deck/.local/share/Steam', strUserLabel: 'Internal Drive', bIsDefaultFolder: true },
+                { strDriveName: '/run/media/mmcblk0p1', strUserLabel: 'SD Card', bIsDefaultFolder: false },
+            ],
+        },
+    })
+
+    const filter = { type: 'install folder', inverted: false, params: { driveName: '/home/deck/.local/share/Steam' } }
+    const outer = FilterOptions({
+        index: 0,
+        filter,
+        containingGroupFilters: [filter],
+        setContainingGroupFilters: () => {},
+    })
+    const field = outer.type(outer.props)
+    const dropdown = field.props.description
+    const { rgOptions, determineEntryIcon } = dropdown.props
+
+    assert.equal(rgOptions.length, 2)
+    assert.equal(determineEntryIcon(rgOptions[0]), FaStar)
+    assert.equal(determineEntryIcon(rgOptions[1]), FaFolder)
+})

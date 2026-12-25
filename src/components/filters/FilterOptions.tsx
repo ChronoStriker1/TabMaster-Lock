@@ -856,12 +856,13 @@ const InstallFolderFilterOptions = ({
     filter,
     containingGroupFilters,
 }: FilterOptionsProps<'install folder'>) => {
-    const collectionDropdownOptions: SingleDropdownOption[] = useMemo(
+    const collectionDropdownOptions: (SingleDropdownOption & { bIsDefaultFolder: boolean })[] = useMemo(
         () =>
             (typeof installFolderStore !== 'undefined' ? installFolderStore.AllInstallFolders ?? [] : []).map(
                 folder => ({
                     label: folder.strUserLabel || folder.strDriveName,
                     data: folder.strDriveName,
+                    bIsDefaultFolder: folder.bIsDefaultFolder,
                 })
             ),
         []
