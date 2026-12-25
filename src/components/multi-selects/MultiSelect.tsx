@@ -19,25 +19,17 @@ export type MultiSelectProps = {
     fieldProps?: FieldProps
 }
 
-function getOptionKey(data: unknown): string {
+export function getOptionKey(data: unknown): string {
     return typeof data === 'object' && data !== null ? JSON.stringify(data) : String(data)
 }
 
-/**
- * A component for multi select dropdown menus.
- */
-export const MultiSelect = ({
-    options,
-    selected,
-    fieldLabel,
-    dropdownLabel,
-    onChange = () => {},
-    maxOptions,
-    fieldProps,
-    entryLabel,
-    determineEntryIcon,
-    TriggerIcon,
-}: MultiSelectProps) => {
+export function useMultiSelection(
+    options: DropdownOption[],
+    selected: DropdownOption[],
+    onSelectionChange: (selected: DropdownOption[]) => void,
+    dropdownLabel?: string,
+    maxOptions?: number
+) {
     const [sel, setSel] = useState(selected)
     const isInitialMount = useRef(true)
 
@@ -58,7 +50,7 @@ export const MultiSelect = ({
             isInitialMount.current = false
             return
         }
-        onChange(sel)
+        onSelectionChange(sel)
     }, [sel])
 
     const onRemove = (option: DropdownOption) => {
@@ -68,6 +60,32 @@ export const MultiSelect = ({
     const onSelectedChange = (option: DropdownOption) => {
         setSel(prev => [...prev, option])
     }
+
+    return { sel, available, dropdownLabelText, onRemove, onSelectedChange }
+}
+
+/**
+ * A component for multi select dropdown menus.
+ */
+export const MultiSelect = ({
+    options,
+    selected,
+    fieldLabel,
+    dropdownLabel,
+    onChange = () => {},
+    maxOptions,
+    fieldProps,
+    entryLabel,
+    determineEntryIcon,
+    TriggerIcon,
+}: MultiSelectProps) => {
+    const { sel, available, dropdownLabelText, onRemove, onSelectedChange } = useMultiSelection(
+        options,
+        selected,
+        onChange,
+        dropdownLabel,
+        maxOptions
+    )
 
     return (
         <Focusable>

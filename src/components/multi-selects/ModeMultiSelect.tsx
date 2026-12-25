@@ -1,8 +1,8 @@
 import { Dropdown, DropdownOption, Field, Focusable, SingleDropdownOption } from '@decky/ui'
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useMemo } from 'react'
 import { MultiSelectStyles } from '../styles/MultiSelectStyles'
 import { MultiSelectedOption } from './MultiSelectOption'
-import { MultiSelectProps } from './MultiSelect'
+import { getOptionKey, MultiSelectProps, useMultiSelection } from './MultiSelect'
 import { ListSearchTrigger } from '../modals/ListSearchModal'
 import { IconType } from 'react-icons/lib'
 import { trans_string as t } from '@utils'
@@ -44,9 +44,14 @@ export const ModeMultiSelect = ({
     EntryIcon,
     TriggerIcon,
 }: ModeMultiSelectProps) => {
-    const [sel, setSel] = useState(selected)
     const [innerMode, setInnerMode] = useState(mode)
-    const isInitialMount = useRef(true)
+    const { sel, available, dropdownLabelText, onRemove, onSelectedChange } = useMultiSelection(
+        options,
+        selected,
+        next => onChange(next, innerMode),
+        dropdownLabel,
+        maxOptions
+    )
 
     const modes = useMemo(
         () => [
@@ -56,37 +61,9 @@ export const ModeMultiSelect = ({
         []
     )
 
-    const available = useMemo(() => {
-        const selectedData = new Set(sel.map(selOpt => selOpt.data))
-        return options.filter(opt => !selectedData.has(opt.data))
-    }, [options, sel])
-
-    const dropdownLabelText =
-        available.length === 0
-            ? t('LABEL_ALL_MODES_SELECTED', 'All selected')
-            : !!maxOptions && sel.length === maxOptions
-              ? t('LABEL_MAX_MODES_SELECTED', 'Max selected')
-              : (dropdownLabel ?? '')
-
-    useEffect(() => {
-        if (isInitialMount.current) {
-            isInitialMount.current = false
-            return
-        }
-        onChange(sel, innerMode)
-    }, [sel])
-
-    const onRemove = (option: DropdownOption) => {
-        setSel(prev => prev.filter(item => item !== option))
-    }
-
     const onModeChange = (option: DropdownOption) => {
         setInnerMode(option.data)
         onChange(sel, option.data)
-    }
-
-    const onSelectedChange = (option: DropdownOption) => {
-        setSel(prev => [...prev, option])
     }
 
     const resolveIcon = useMemo(
@@ -146,7 +123,7 @@ export const ModeMultiSelect = ({
             <div style={{ width: '100%', marginBottom: '14px' }}>
                 {sel.map(option => (
                     <MultiSelectedOption
-                        key={String(option.data)}
+                        key={getOptionKey(option.data)}
                         option={option}
                         onRemove={onRemove}
                         fieldProps={fieldProps}
